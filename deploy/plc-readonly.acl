@@ -1,0 +1,2 @@
+# 1884 리스너: plc-demo 아래를 읽기만 할 수 있다. 발행은 막힌다
+topic read plc-demo/#

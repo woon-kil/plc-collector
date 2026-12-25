@@ -1,0 +1,811 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>터널 진입 신호와 환기팬</title>
+<style>
+:root{color-scheme:light;--page:#f4f4f3;--card:#fff;--line:#dededc;--ink:#191919;--ink2:#5f5f5f;--red:#ec4647;--blue:#257de0;--boost:#16498f;--rec:#e8860c;--none:#e6e6e4;--off:#3a3d42;--case:#1f2226;--btn:#f2a600;--good:#0aac23;--warn:#fbb315;--bad:#dc3c3d}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--page:#101010;--card:#191919;--line:#333;--ink:#efefef;--ink2:#a6a6a6;--red:#eb6263;--blue:#338ced;--boost:#7fb6f5;--rec:#f0a040;--none:#303030;--off:#34373c;--case:#0b0c0e}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.5 "Malgun Gothic","Segoe UI",sans-serif}
+main{max-width:1040px;margin:0 auto;padding:24px 16px 40px;display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline;justify-content:space-between}
+h1{font-size:22px;margin:0}h2{font-size:16px;margin:0 0 12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:20px}
+.muted{color:var(--ink2);font-size:14px}
+#conn{display:flex;align-items:center;gap:8px}
+#conn i{width:10px;height:10px;border-radius:50%;background:var(--ink2)}
+#conn.ok i{background:var(--good)}#conn.bad i{background:var(--bad)}
+#alert{border:1px solid var(--bad);border-left-width:6px;border-radius:8px;background:var(--card);padding:12px 16px}
+#alert.warn{border-color:var(--warn)}
+#alert.info{border-color:var(--ink2)}
+#alert small{display:block;margin-top:4px;color:var(--ink2);font-size:13px}
+#alert code{display:block;margin-top:4px;font-family:Consolas,monospace;overflow-wrap:anywhere}
+[hidden]{display:none!important}
+.status{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.status.stale{opacity:.5}
+.st{padding:14px 16px;border-left-width:4px}
+.st h2{font-size:14px;font-weight:400;color:var(--ink2);margin:0 0 4px}
+.st b{display:flex;align-items:center;gap:8px;font-size:20px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.st b i{flex:none;width:10px;height:10px;border-radius:50%;background:var(--ink2)}
+.st div{color:var(--ink2);font-size:14px;word-break:keep-all;overflow-wrap:anywhere}
+.st.good{border-left-color:var(--good)}.st.good i{background:var(--good)}
+.st.warn{border-color:var(--warn)}.st.warn i{background:var(--warn)}
+.st.bad{border-color:var(--bad)}.st.bad i{background:var(--bad)}
+.st.warn div,.st.bad div{color:var(--ink);font-weight:700}
+.equipment-off .live{display:none}
+.top{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:16px}
+.mode{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:16px}
+.mode b{padding:4px 12px;border:1px solid var(--line);border-radius:4px;font-size:14px;font-weight:400;color:var(--ink2);cursor:default}
+.mode b::before{content:"○ "}.mode b.on::before{content:"● "}
+.mode b.on{font-weight:700;background:var(--ink2);border-color:var(--ink2);color:var(--card)}
+.mode b.normal.on,.mode b.boost.on{background:var(--blue);border-color:var(--blue);color:#fff}
+.mode b.emergency.on{background:var(--red);border-color:var(--red);color:#fff}
+.mode b.recovery.on{background:var(--rec);border-color:var(--rec);color:#191919}
+.now{display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px 28px;align-items:center}
+#marks{position:relative;height:18px}
+#marks span{position:absolute;top:0;width:20px;height:18px;transform:translateX(-50%)}
+.tri{display:block;width:14px;height:12px;margin:2px auto 0}
+.tri path{fill:var(--btn);stroke:var(--ink);stroke-width:1.5;stroke-linejoin:round}
+.signal{background:var(--case);border-radius:16px;padding:14px;display:grid;gap:14px;flex:none}
+.lamp{width:92px;height:92px;border-radius:50%;background:var(--off)}
+.lamp.red.on{background:var(--red)}.lamp.blue.on{background:var(--blue)}
+#phase{font-size:24px;font-weight:700}
+#left{font-size:64px;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
+#left small{font-size:22px;font-weight:400;color:var(--ink2);margin-left:4px}
+dl{margin:0;display:grid;gap:12px}
+dl div{display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px solid var(--line);padding-bottom:10px}
+dl div:last-child{border:0;padding:0}
+dt{color:var(--ink2)}dd{margin:0;font-size:26px;font-weight:700;font-variant-numeric:tabular-nums}
+dd small{font-size:15px;font-weight:400;color:var(--ink2);margin-left:3px}
+#track{position:relative;height:40px;background:var(--none);border-radius:4px;overflow:hidden}
+#track b{position:absolute;top:0;bottom:0;border-right:1px solid var(--card)}
+.p-normal{background:var(--blue)}.p-boost{background:var(--boost)}
+.p-emergency{background:var(--red)}.p-recovery{background:var(--rec)}
+.p-none{background:var(--none)}
+.p-stop{background:repeating-linear-gradient(135deg,var(--ink2) 0 3px,var(--card) 3px 8px)}
+.axis{display:flex;justify-content:space-between;margin-top:4px}
+#motor.stale{opacity:.5}
+.mv{display:flex;flex-wrap:wrap;gap:8px 28px;align-items:baseline;margin-bottom:12px}
+#freqNow{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}
+.mv b{font-variant-numeric:tabular-nums}
+.t-warn{color:var(--warn)}.t-bad{color:var(--bad)}
+#motorOff{margin-bottom:12px;color:var(--ink2);font-weight:700}
+#freqBox{position:relative;height:120px;background:var(--none);border-radius:4px}
+.fanrow{display:flex;align-items:center;gap:18px;margin-bottom:12px}
+#fanIcon{width:72px;height:72px;flex:none}
+#fanIcon .blade{fill:var(--blue)}#fanIcon .hub{fill:var(--ink2)}#fanIcon .ring{fill:none;stroke:var(--line);stroke-width:3}
+#fanBlades{transform-origin:0 0;animation:fanspin 1s linear infinite;animation-play-state:paused}
+#fanIcon.spin #fanBlades{animation-play-state:running}#fanIcon.rev #fanBlades{animation-direction:reverse}
+#fanIcon.off .blade{fill:var(--none)}
+@keyframes fanspin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){#fanBlades{animation:none}}
+#fanDir{font-size:20px;font-weight:700}
+#fanCheck.warn{color:var(--bad);font-weight:700}
+#freq{position:absolute;inset:0;width:100%;height:100%}
+#freq line{stroke:var(--ink2);stroke-opacity:.35;stroke-dasharray:4 4;vector-effect:non-scaling-stroke}
+#freqLine{fill:none;stroke:var(--blue);stroke-width:2;vector-effect:non-scaling-stroke}
+#freqBox .gl{position:absolute;right:6px;font-size:12px;color:var(--ink2);transform:translateY(-100%);background:var(--card);padding:0 4px;border-radius:3px}
+#freqBox .gl.below{transform:none}
+#freqEmpty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:10px}
+.legend span{display:flex;align-items:center;gap:6px}
+.legend i{width:16px;height:12px;border-radius:2px;border:1px solid var(--line)}
+#tip{position:fixed;z-index:2;pointer-events:none;background:var(--ink);color:var(--card);border-radius:4px;padding:6px 10px;font-size:14px;white-space:nowrap}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:8px 4px;border-bottom:1px solid var(--line)}
+th{color:var(--ink2);font-weight:400;font-size:14px}th:last-child,td:last-child{text-align:right}
+.scroll{overflow-x:auto}
+#dayTable{min-width:640px}#dayTable td,#dayTable th{white-space:nowrap}
+#days tr{cursor:pointer}#days tr:hover td{background:var(--page)}#days tr.sel td{background:var(--none);font-weight:700}
+#days tr:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.hours{display:flex;align-items:flex-end;gap:3px;height:120px;margin-top:8px;border-bottom:1px solid var(--line)}
+.hours b{flex:1;min-height:2px;background:var(--red);border-radius:2px 2px 0 0}
+.hours b.zero{background:var(--none)}
+.hstate{display:flex;gap:3px;height:8px;margin-top:3px}.hstate b{flex:1;border-radius:1px}
+#rawBox summary{cursor:pointer;font-weight:700}#rawBox[open] summary{margin-bottom:12px}
+#rawTable td,#rawTable th{white-space:nowrap;padding-right:18px}#rawTable td:last-child,#rawTable th:last-child{text-align:left;white-space:normal;min-width:260px}
+#comm.warn{color:var(--warn);font-weight:700}
+#rawTable .mono{font-family:ui-monospace,Consolas,monospace}
+.s-blue{background:var(--blue)}.s-red{background:var(--red)}.s-down{background:var(--warn)}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line)}
+.tabs button{font:inherit;color:var(--ink2);background:none;border:0;border-bottom:3px solid transparent;padding:8px 16px;cursor:pointer}
+.tabs button[aria-selected="true"]{color:var(--ink);font-weight:700;border-bottom-color:var(--blue)}
+.tabs button:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.panel{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.about{display:grid;gap:16px}
+.about p,.about ul{margin:0 0 8px}.about ul{padding-left:20px}
+.about td,.about th{text-align:left!important;vertical-align:top}
+.about code{font-family:ui-monospace,Consolas,monospace}
+.about td:first-child,.about td code{white-space:nowrap}
+.about table.wide{min-width:600px}
+.arch{min-width:640px;width:100%;height:auto;display:block}
+.arch rect{fill:var(--card);stroke:var(--ink2);stroke-width:1.2}
+.arch rect.pi{fill:var(--page);stroke:var(--line)}
+.arch rect.me{stroke:var(--blue);stroke-width:2}
+.arch text{fill:var(--ink);font-size:14px;text-anchor:middle}
+.arch text.s{fill:var(--ink2);font-size:12px}
+.arch text.t{font-weight:700}
+.arch line,.arch path.ln{stroke:var(--ink2);stroke-width:1.5;fill:none}
+.arch marker path{fill:var(--ink2)}
+.video{display:block;width:100%;aspect-ratio:5/2;margin:10px 0;border:0;border-radius:8px;background:#000}   /* 영상은 2000x800 */
+#remoteFrame{width:100%;height:calc(100vh - 160px);min-height:600px;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+@media (max-width:720px){.status{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.top{grid-template-columns:minmax(0,1fr)}.lamp{width:72px;height:72px}#left{font-size:48px}.now{column-gap:20px}}
+</style>
+</head>
+<body>
+<main>
+  <header><h1>터널 진입 신호와 환기팬</h1><div id="conn" role="status"><i></i><span>연결 중</span></div></header>
+  <div class="tabs" role="tablist" aria-label="화면 선택">
+    <button type="button" role="tab" id="tab-collector" aria-controls="tabCollector" aria-selected="true">수집·모니터링</button>
+    <button type="button" role="tab" id="tab-remote" aria-controls="tabRemote" aria-selected="false" tabindex="-1"__REMOTE_HIDDEN__>원격 제어</button>
+    <button type="button" role="tab" id="tab-about" aria-controls="tabAbout" aria-selected="false" tabindex="-1">소개</button>
+  </div>
+  <div id="tabRemote" class="panel" role="tabpanel" aria-labelledby="tab-remote" hidden>
+    <iframe id="remoteFrame" title="원격 제어" data-src="__REMOTE_URL__/"></iframe>
+    <div class="muted">공개 주소에서는 보기 전용입니다. 원격 비상·환기 강화 조작은 현장 관리자가 집 안 네트워크에서만 합니다. 화면이 보이지 않으면 <a href="__REMOTE_URL__/" target="_blank" rel="noopener">새 창으로 열기</a></div>
+  </div>
+  <div id="tabAbout" class="panel about" role="tabpanel" aria-labelledby="tab-about" hidden>
+    <section class="card">
+      <h2>무엇을 만든 것인가</h2>
+      <p>책상 위 실제 PLC(LS XBC-DR32H)로 만든 <b>터널 진입 신호와 환기팬</b>을 RS-485로 1초마다 읽어, 라즈베리파이에서 실시간 대시보드로 공개합니다.</p>
+      <p>PLC는 진입 신호(빨간 = 진입 금지, 파란 = 진입 가능)를 켜고, 인버터(LS iG5A)로 3상 모터를 환기팬처럼 저속·중속·고속으로 돌립니다.</p>
+      <p class="muted">이 대시보드는 <b>읽기 전용</b>입니다. 원격 제어 탭(별도 서비스 plc-remote)은 공개 주소에서 늘 보기 전용이고, 원격 비상·원격 환기 강화는 현장 관리자가 집 안 네트워크에서 PIN으로 로그인했을 때만 됩니다. 복구와 정지는 현장에서만 합니다.</p>
+      <iframe id="demoVideo" class="video" title="데모 영상: 비상, 복구, 평상, 환기 강화, 정지" data-src="https://www.youtube-nocookie.com/embed/EJ5rLOVUr4I" loading="lazy" allow="encrypted-media; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin"></iframe>
+      <p><a href="https://youtu.be/EJ5rLOVUr4I" target="_blank" rel="noopener noreferrer">데모 영상 보기 (YouTube, 약 2분)</a>: 비상 → 복구 → 평상 → 환기 강화 → 정지를 실제 장비와 이 대시보드로 함께 보여 줍니다.</p>
+      <p><a href="https://youtu.be/mq9Il4rZTZk" target="_blank" rel="noopener noreferrer">데모 영상 2 보기 (YouTube, 약 3분, 원격 제어)</a>: 전환 스위치가 원격일 때만 되는 원격 환기 강화·원격 비상, 현장 복구, 공개 주소의 보기 전용 화면을 보여 줍니다.</p>
+    </section>
+    <section class="card">
+      <h2>시나리오: 터널 진입 신호와 환기팬</h2>
+      <div class="scroll"><table>
+        <thead><tr><th>상태</th><th>진입 신호</th><th>환기팬</th><th>다음 상태</th></tr></thead>
+        <tbody>
+          <tr><td>평상</td><td>파란 (진입 가능)</td><td>저속 15Hz</td><td>팬이 60초 돌면 환기 강화. 강화 버튼으로 바로 강화</td></tr>
+          <tr><td>환기 강화</td><td>파란 (진입 가능)</td><td>중속 25Hz</td><td>30초 뒤 평상</td></tr>
+          <tr><td>비상</td><td>빨간 (진입 금지)</td><td>고속 40Hz</td><td>현장에서 복구 버튼을 누를 때까지 유지</td></tr>
+          <tr><td>복구</td><td>빨간 (진입 금지)</td><td>고속 40Hz</td><td>10초 뒤 평상. 그사이 비상 버튼을 누르면 다시 비상</td></tr>
+        </tbody>
+      </table></div>
+      <ul>
+        <li>비상 버튼은 언제든 비상으로 바꿉니다. 비상을 푸는 것은 <b>현장의 복구 버튼</b>뿐입니다.</li>
+        <li>팬은 3단 전환 스위치가 현장(LOCAL)이나 원격(REMOTE)일 때 돌고, 끔(OFF)이면 멈춥니다. 팬이 멈추면 평상 시간도 흐르지 않습니다.</li>
+        <li>원격 비상·원격 환기 강화 요청은 전환 스위치가 원격(REMOTE)일 때만 PLC가 받습니다(래더가 직접 확인). 원격 강화는 평상일 때만 받습니다.</li>
+        <li><b>PLC 전원을 켜면 늘 비상으로 시작합니다</b>(안전한 쪽). 이 비상은 수집이 끊긴 뒤의 첫 상태라 화면의 비상 횟수에 넣지 않습니다. 외출할 때 PLC를 끄기 때문에 아침마다 비상으로 시작하는 것이 정상입니다.</li>
+        <li>시간 값은 PLC의 데이터 레지스터(D00100~D00102)에 있어, 프로그램을 고치지 않고 바꿀 수 있습니다. 범위를 벗어나면 PLC가 스스로 기본값으로 되돌립니다.</li>
+        <li>속도는 인버터에 미리 넣어 둔 값입니다: 저속 단자(P6)는 St1 15Hz, 중속 단자(P7)는 St2 25Hz, 속도 단자가 없으면 기본 주파수 40Hz.</li>
+        <li class="muted">실제 터널 중 터널관이 두 개인 일방향 터널의 종류식 환기는 화재 때 제트팬으로 연기를 불이 난 곳의 한쪽(대개 차가 나가는 방향)으로 밀어, 뒤에 막힌 사람이 연기를 피해 대피하게 합니다. 양방향이거나 정체된 터널은 불의 양쪽에 차가 있을 수 있어 더 신중하게 운전합니다. 양쪽으로 돌 수 있는 제트팬도 있지만, 화재 때 환기 운전은 방재 책임자가 정합니다. 이 데모는 비상 때 방향을 바꾸지 않고 같은 방향으로 더 빠르게 돌립니다. (출처: PIARC 도로터널 매뉴얼 Operation·Self-Rescue·Ventilation strategies 쪽, Novenco 제트팬 제품 자료)</li>
+      </ul>
+    </section>
+    <section class="card">
+      <h2>구성도</h2>
+      <div class="scroll">
+      <svg class="arch" viewBox="0 0 900 335" role="img" aria-label="구성도: PLC에서 RS-485(CH340 변환기)로 라즈베리파이 4의 plc-collector가 1초마다 읽고, 인터넷(HTTPS)으로 브라우저에 보여 줌. 원격 화면은 같은 파이의 별도 서비스 plc-remote가 맡고, 공개 주소에서는 보기 전용, 집 안 네트워크에서 PIN 로그인 뒤 원격 비상·환기 강화를 보냄. PLC는 릴레이 3개로 인버터 LS iG5A와 3상 모터를 움직임. 파이가 인버터를 Modbus RTU(CH343G 변환기)로 감시함. 상태는 MQTT로도 내보냄(집 안 네트워크에서 읽기 전용)">
+        <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z"/></marker></defs>
+        <rect x="10" y="62" width="130" height="96" rx="8"/>
+        <text class="t" x="75" y="92">PLC</text><text x="75" y="114">LS XBC-DR32H</text><text class="s" x="75" y="134">터널 환기 래더 v7</text><text class="s" x="75" y="150">입력 8 · 출력 5</text>
+        <path class="ln" d="M140 110 L238 88" marker-end="url(#ar)"/>
+        <text class="s" x="192" y="80">RS-485</text><text class="s" x="192" y="130">CH340 변환기</text><text class="s" x="192" y="146">Cnet 9600bps</text>
+        <rect class="pi" x="240" y="10" width="400" height="212" rx="10"/>
+        <text class="t" x="440" y="32">Raspberry Pi 4 (Ubuntu, systemd)</text>
+        <rect class="me" x="258" y="44" width="364" height="80" rx="8"/>
+        <text class="t" x="440" y="68">plc-collector (이 화면)</text><text x="440" y="90">1초 수집 → 일별 CSV → 실시간 대시보드</text><text class="s" x="440" y="110">읽기 전용 · 알림 메일 · 이중 백업 · MQTT 발행</text>
+        <rect x="258" y="138" width="364" height="70" rx="8"/>
+        <text class="t" x="440" y="164">plc-remote (별도 서비스)</text><text class="s" x="440" y="186">원격 화면 · 공개는 보기 전용 · 집 안+PIN에서 원격 비상·강화</text>
+        <path class="ln" d="M622 84 L748 112" marker-end="url(#ar)"/><path class="ln" d="M622 173 L748 128" marker-end="url(#ar)"/>
+        <text class="s" x="696" y="82">HTTPS</text>
+        <rect x="10" y="250" width="190" height="72" rx="8"/>
+        <text class="t" x="105" y="280">인버터 + 3상 모터</text><text class="s" x="105" y="302">LS iG5A · 환기팬 역할</text>
+        <path class="ln" d="M75 158 L75 248" marker-end="url(#ar)"/>
+        <text class="s" x="132" y="200">릴레이 3개</text><text class="s" x="132" y="216">운전 · 저속 · 중속</text>
+        <path class="ln" d="M200 286 L440 286 L440 224" marker-end="url(#ar)"/>
+        <text class="s" x="322" y="277">Modbus RTU 감시</text><text class="s" x="322" y="304">RS-485 · CH343G 변환기</text>
+        <rect x="750" y="90" width="140" height="60" rx="8"/>
+        <text class="t" x="820" y="116">브라우저</text><text class="s" x="820" y="136">PC · 휴대폰</text>
+      </svg>
+      </div>
+    </section>
+    <section class="card">
+      <h2>팬 안전 장치</h2>
+      <ul>
+        <li>정지 버튼: 누르면 운전 출력이 바로 꺼집니다. 손을 떼도 다시 돌지 않고, 전환 스위치를 끔(OFF)으로 했다가 되돌려야 합니다. 인버터 고장이나 PLC 전원이 다시 들어온 때도 같습니다.</li>
+        <li>이상 감지: 운전 지령을 냈는데 인버터의 "운전 중" 신호가 3초 동안 없으면 지령을 끊습니다.</li>
+        <li>속도 단자를 먼저 바꾸고 0.2초 뒤에 운전 신호를 넣어, 잠깐이라도 다른 속도로 출발하지 않게 했습니다.</li>
+        <li>저속과 중속 출력은 서로 다른 상태 비트에서만 켜져 동시에 켜지지 않습니다.</li>
+      </ul>
+    </section>
+    <section class="card">
+      <h2>I/O 맵</h2>
+      <div class="scroll"><table>
+        <thead><tr><th>구분</th><th>주소</th><th>뜻</th></tr></thead>
+        <tbody>
+          <tr><td>입력</td><td><code>P00000</code></td><td>전환 스위치 원격(REMOTE) 자리</td></tr>
+          <tr><td>입력</td><td><code>P00002</code></td><td>비상 버튼</td></tr>
+          <tr><td>입력</td><td><code>P00003</code> / <code>P00004</code></td><td>복구 버튼 / 강화 버튼</td></tr>
+          <tr><td>입력</td><td><code>P00005</code></td><td>전환 스위치 현장(LOCAL) 자리. P00000과 함께 꺼지면 끔(OFF)</td></tr>
+          <tr><td>입력</td><td><code>P00006</code></td><td>정지 버튼 (평소 켜짐, 누르면 꺼짐)</td></tr>
+          <tr><td>입력</td><td><code>P00007</code> / <code>P00008</code></td><td>인버터 고장 / 운전 중</td></tr>
+          <tr><td>출력</td><td><code>P00025</code> / <code>P00026</code></td><td>빨간 (진입 금지) / 파란 (진입 가능)</td></tr>
+          <tr><td>출력</td><td><code>P00028</code></td><td>팬 운전 (릴레이 → 인버터 P1)</td></tr>
+          <tr><td>출력</td><td><code>P00029</code> / <code>P0002A</code></td><td>저속 / 중속 (릴레이 → 인버터 P6 / P7)</td></tr>
+          <tr><td>내부</td><td><code>M0000A</code> / <code>M0000B</code></td><td>평상 / 환기 강화</td></tr>
+          <tr><td>내부</td><td><code>M0000C</code> / <code>M0000D</code></td><td>비상 / 복구</td></tr>
+          <tr><td>내부</td><td><code>M0000E</code> / <code>M00013</code></td><td>원격 비상 요청 / 원격 환기 강화 요청 (plc-remote가 1을 쓰고 래더가 같은 스캔에 지움)</td></tr>
+          <tr><td>내부</td><td><code>M0000F</code></td><td>복구 요청 (비상 중 복구 버튼)</td></tr>
+          <tr><td>내부</td><td><code>M00010</code> / <code>M00011</code> / <code>M00012</code></td><td>평상 중 강화 버튼 또는 원격 강화 / 비상·복구 아님 / 평상이고 팬이 돎</td></tr>
+          <tr><td>내부</td><td><code>M00014</code></td><td>원격으로 걸린 비상 (비상인 동안 유지)</td></tr>
+          <tr><td>내부</td><td><code>M00015</code> / <code>M00016</code> / <code>M00017</code></td><td>원격 비상 받음 / 비상 입력 (현장 버튼 또는 원격) / 원격 강화 받음</td></tr>
+          <tr><td>내부</td><td><code>M00018</code></td><td>전환 스위치 끔(OFF)</td></tr>
+          <tr><td>내부</td><td><code>M00005</code> / <code>M00006</code></td><td>팬 운전 조건 / 팬 이상</td></tr>
+          <tr><td>내부</td><td><code>M00007</code> / <code>M00008</code> / <code>M00009</code></td><td>현장 정상 / 재투입 확인 / 운전 신호 없음</td></tr>
+          <tr><td>타이머</td><td><code>T0001</code> / <code>T0002</code> / <code>T0003</code></td><td>평상 (팬이 돌 때만) / 환기 강화 / 복구 (설정은 아래 D)</td></tr>
+          <tr><td>타이머</td><td><code>T0007</code> / <code>T0008</code></td><td>운전 신호 없음 3초 / 속도 단자 먼저 0.2초 (고정)</td></tr>
+          <tr><td>설정</td><td><code>D00100</code></td><td>평상, 기본 60초, 허용 10초~10분</td></tr>
+          <tr><td>설정</td><td><code>D00101</code></td><td>환기 강화, 기본 30초, 허용 5초~5분</td></tr>
+          <tr><td>설정</td><td><code>D00102</code></td><td>복구, 기본 10초, 허용 3~60초</td></tr>
+        </tbody>
+      </table></div>
+      <div class="muted" style="margin-top:8px">타이머와 설정값은 0.1초 단위로 저장됩니다(60초 = 600).</div>
+    </section>
+    <section class="card">
+      <h2>래더 (v7, 37렁)</h2>
+      <div class="scroll"><table class="wide">
+        <thead><tr><th>렁</th><th>조건</th><th>출력</th><th>뜻</th></tr></thead>
+        <tbody>
+          <tr><td>1~2</td><td>D00100 &lt; 100 또는 &gt; 6000</td><td>D00100 ← 600</td><td rowspan="3">설정값 안전 처리</td></tr>
+          <tr><td>3~4</td><td>D00101 &lt; 50 또는 &gt; 3000</td><td>D00101 ← 300</td></tr>
+          <tr><td>5~6</td><td>D00102 &lt; 30 또는 &gt; 600</td><td>D00102 ← 100</td></tr>
+          <tr><td>7</td><td>M0000E AND P00000 AND NOT M0000C</td><td>M00015</td><td>원격 비상 받음 (원격 자리이고 아직 비상 아님)</td></tr>
+          <tr><td>8</td><td>P00003 AND M0000C</td><td>M0000F</td><td>복구 요청</td></tr>
+          <tr><td>9</td><td>(P00002 OR M00015) AND NOT M0000F</td><td>M00016</td><td>비상 입력 (현장 버튼 또는 원격)</td></tr>
+          <tr><td>10</td><td>(M00016 OR M0000C OR 첫 스캔) AND NOT M0000F</td><td>M0000C</td><td>비상 (전원을 켜면 비상)</td></tr>
+          <tr><td>11</td><td>(M00015 OR M00014) AND M0000C</td><td>M00014</td><td>원격으로 걸린 비상 표시</td></tr>
+          <tr><td>12</td><td>(M0000F OR M0000D) AND NOT T0003 AND NOT M0000C</td><td>M0000D</td><td>복구</td></tr>
+          <tr><td>13</td><td>M0000D</td><td>TON T0003 D00102</td><td>복구 시간</td></tr>
+          <tr><td>14</td><td>NOT M0000C AND NOT M0000D</td><td>M00011</td><td>비상·복구 아님</td></tr>
+          <tr><td>15</td><td>M00013 AND P00000</td><td>M00017</td><td>원격 강화 받음 (원격 자리)</td></tr>
+          <tr><td>16</td><td>(P00004 OR M00017) AND M0000A</td><td>M00010</td><td>평상 중 강화 버튼 또는 원격 강화</td></tr>
+          <tr><td>17</td><td>(T0001 OR M00010 OR M0000B) AND NOT T0002 AND M00011</td><td>M0000B</td><td>환기 강화</td></tr>
+          <tr><td>18</td><td>M0000B</td><td>TON T0002 D00101</td><td>강화 시간</td></tr>
+          <tr><td>19</td><td>NOT M0000B AND NOT M0000C AND NOT M0000D</td><td>M0000A</td><td>평상</td></tr>
+          <tr><td>20</td><td>M0000E AND NOT M0000E</td><td>M0000E</td><td>원격 비상 요청 지우기 (늘 0)</td></tr>
+          <tr><td>21</td><td>M00013 AND NOT M00013</td><td>M00013</td><td>원격 강화 요청 지우기 (늘 0)</td></tr>
+          <tr><td>22</td><td>M0000A AND P00028</td><td>M00012</td><td>평상이고 팬이 돎</td></tr>
+          <tr><td>23</td><td>M00012</td><td>TON T0001 D00100</td><td>평상 시간 (팬이 돌 때만 셈)</td></tr>
+          <tr><td>24</td><td>NOT M0000A AND NOT M0000B</td><td>P00025</td><td>빨간 = 비상 또는 복구</td></tr>
+          <tr><td>25</td><td>NOT M0000C AND NOT M0000D</td><td>P00026</td><td>파란 = 평상 또는 강화</td></tr>
+          <tr><td>26</td><td>NOT P00005 AND NOT P00000</td><td>M00018</td><td>전환 스위치 끔(OFF)</td></tr>
+          <tr><td>27</td><td>P00006 AND NOT P00007 AND NOT M00006</td><td>M00007</td><td>현장 정상</td></tr>
+          <tr><td>28</td><td>(M00018 OR M00008) AND M00007</td><td>M00008</td><td>재투입 확인 (스위치가 끔일 때만 새로 켜짐)</td></tr>
+          <tr><td>29</td><td>NOT M00018 AND M00008</td><td>M00005</td><td>팬 운전 조건 (현장 또는 원격 자리)</td></tr>
+          <tr><td>30</td><td>M00005 AND M0000A</td><td>P00029</td><td>저속</td></tr>
+          <tr><td>31</td><td>M00005 AND M0000B</td><td>P0002A</td><td>중속</td></tr>
+          <tr><td>32</td><td>M00005</td><td>TON T0008 2</td><td>속도 단자 먼저</td></tr>
+          <tr><td>33</td><td>M00005 AND T0008</td><td>P00028</td><td>팬 운전</td></tr>
+          <tr><td>34</td><td>P00028 AND NOT P00008</td><td>M00009</td><td>지령했는데 운전 신호 없음</td></tr>
+          <tr><td>35</td><td>M00009</td><td>TON T0007 30</td><td>3초 확인</td></tr>
+          <tr><td>36</td><td>(T0007 OR M00006) AND NOT M00018</td><td>M00006</td><td>팬 이상 유지 (스위치를 끔으로 하면 풀림)</td></tr>
+          <tr><td>37</td><td colspan="3">END</td></tr>
+        </tbody>
+      </table></div>
+      <ul class="muted" style="margin-top:10px">
+        <li>빨간(= 평상도 강화도 아님)과 파란(= 비상도 복구도 아님)은 같은 상태 비트의 반대 조건이라 <b>구조적으로 동시에 켜지지 않습니다.</b></li>
+        <li>원격 요청 비트는 래더가 받을지 정한 같은 스캔에 늘 지웁니다. 그래서 요청이 남아 있다가 나중에 비상이나 강화를 거는 일이 없습니다.</li>
+        <li>PLC에 쓰기 전에 래더 파일을 다시 읽어 시뮬레이션했습니다: 원격 요청 없이 현장·끔으로만 조작하면 이전 래더와 다른 스캔이 72만 스캔 중 0, 원격 쓰기를 무작위로 섞어도 상태 겹침, 빨간·파란 동시 켜짐, 저속·중속 동시 켜짐, 정지·고장 중 운전, 복구 버튼 없이 풀린 비상, 남은 원격 요청 모두 0회.</li>
+        <li>2026-12-25 현장 시험 8개 항목과 원격 제어 첫 실행(원격 환기 강화, 원격 비상, 현장 복구)을 모두 통과했습니다(PLC·인버터 기록으로 확인).</li>
+      </ul>
+    </section>
+    <section class="card">
+      <h2>직접 만든 것</h2>
+      <ul>
+        <li>LS Cnet 통신 클라이언트 (라이브러리 없이 프로토콜 문서로 구현)</li>
+        <li>1초 주기 수집과 일별 CSV, USB 변환기가 빠져도 자동 재연결</li>
+        <li>인버터 상태 수집기 (Modbus RTU, 읽기 전용)</li>
+        <li>실시간 대시보드: 진입 신호와 상태, 남은 시간, 팬 속도 지령과 인버터 단자 대조, 날짜별 기록, 통신 품질, 원본 레지스터 값</li>
+        <li>문제 알림 메일(수집 멈춤, PLC 무응답·에러, 백업, 온도), USB 메모리와 클라우드 이중 백업</li>
+        <li>HTTPS 공개와 보안 헤더(CSP 등)</li>
+        <li>MQTT 출력: PLC·인버터 상태를 1초마다 발행(mosquitto). 집 안 네트워크에서 읽기 전용으로 구독</li>
+      </ul>
+    </section>
+    <section class="card">
+      <h2>해결한 문제</h2>
+      <ul>
+        <li><b>USB 변환기 분리:</b> 케이블이 빠지면 수집기가 멈췄습니다. 5초마다 다시 연결하게 했고, 다시 꽂아도 인식되지 않는 경우를 알림 메일로 안내합니다.</li>
+        <li><b>USB 수신 멈춤:</b> 변환기가 오류를 내지 않고 수신만 멈추는 일이 있었습니다. 30초 동안 응답이 없으면 포트를 다시 열게 했습니다.</li>
+        <li><b>PLC 에러 LED 점멸:</b> 수집한 경고 플래그를 풀어 보니 쓰지 않는 고속링크·P2P 설정이 원인이었습니다. 해제한 뒤 경고가 0이 되었습니다.</li>
+        <li><b>멈춤 감지:</b> 응답 시간·재시도·무응답을 화면에 보여 주고, 램프 출력이나 타이머가 멈추면 "동작 확인 필요"로 알립니다.</li>
+      </ul>
+    </section>
+    <section class="card">
+      <h2>기술</h2>
+      <p>Python(표준 라이브러리 위주, pyserial), HTML·CSS·JavaScript(라이브러리 없음), Ubuntu와 systemd, MQTT(mosquitto, paho-mqtt), LS XG5000</p>
+    </section>
+  </div>
+  <div id="tabCollector" class="panel" role="tabpanel" aria-labelledby="tab-collector">
+  <div id="intro" class="muted" hidden>책상 위 실제 PLC로 만든 터널 진입 신호와 환기팬을 1초마다 읽어 보여 주는 화면입니다. 자세한 설명은 <b>소개</b> 탭에 있습니다.</div>
+  <div id="alert" role="alert" hidden><strong></strong><span></span><code hidden></code><small hidden></small></div>
+  <div id="status" class="status" aria-label="장치 상태"></div>
+  <section id="lastRun" class="card" hidden>
+    <h2>마지막으로 동작한 날</h2>
+    <div id="lastRunDay"></div>
+    <div id="lastRunStats"></div>
+    <div class="muted" style="margin-top:8px">아래 날짜별 기록에서 날짜를 누르면 시간대별 비상을 볼 수 있습니다.</div>
+  </section>
+  <div class="top live">
+    <section class="card" aria-label="현재 진입 신호">
+      <div class="mode"><b class="normal">평상</b><b class="boost">환기 강화</b><b class="emergency">비상</b><b class="recovery">복구</b><span id="modeNote" class="muted"></span></div>
+      <div class="now">
+      <div class="signal" aria-hidden="true"><div class="lamp red"></div><div class="lamp blue"></div></div>
+      <div><div id="phase">-</div><div id="left">-</div><div id="note" class="muted"></div></div>
+      </div>
+      <div id="setting" class="muted" style="margin-top:14px">-</div>
+      <div id="switchLine" class="muted">전환 스위치: -</div>
+    </section>
+    <section class="card">
+      <h2>오늘 통계</h2>
+      <dl>
+        <div><dt>비상</dt><dd id="emergency">-</dd></div>
+        <div><dt>비상 지속 합계</dt><dd id="emergencySec">-</dd></div>
+        <div><dt>환기 강화 (그중 버튼)</dt><dd id="boost">-</dd></div>
+      </dl>
+      <div class="muted" style="margin-top:12px">수집된 시간 기준</div>
+    </section>
+  </div>
+  <section class="card live">
+    <h2>최근 10분</h2>
+    <div id="chart"><div id="marks"></div><div id="track"></div></div>
+    <div class="axis muted"><span id="t0"></span><span id="t1"></span></div>
+    <div class="legend muted"><span><i class="p-normal"></i>평상</span><span><i class="p-boost"></i>환기 강화</span><span><i class="p-emergency"></i>비상</span><span><i class="p-recovery"></i>복구</span><span><i class="p-stop"></i>PLC 정지</span><span><i class="p-none"></i>데이터 없음</span><span><svg class="tri" viewBox="0 0 14 12"><path d="M1 1h12l-6 10z"/></svg>강화 버튼(판정)</span></div>
+  </section>
+  <section class="card live" id="motor">
+    <h2>환기팬</h2>
+    <div class="fanrow">
+      <svg id="fanIcon" class="off" viewBox="-50 -50 100 100" aria-hidden="true">
+        <circle class="ring" r="46"/>
+        <g id="fanBlades"><path class="blade" d="M0 -6 C10 -20 8 -38 0 -42 C-8 -38 -10 -20 0 -6Z"/><path class="blade" transform="rotate(120)" d="M0 -6 C10 -20 8 -38 0 -42 C-8 -38 -10 -20 0 -6Z"/><path class="blade" transform="rotate(240)" d="M0 -6 C10 -20 8 -38 0 -42 C-8 -38 -10 -20 0 -6Z"/></g>
+        <circle class="hub" r="8"/>
+      </svg>
+      <div>
+        <div id="fanDir">-</div>
+        <div class="muted">돌아가는 빠르기는 인버터 주파수에 비례한 표시이며 실제 회전수가 아닙니다.</div>
+        <div id="fanCmd" class="muted">PLC 지령 -</div>
+        <div id="fanCheck" class="muted"></div>
+      </div>
+    </div>
+    <div id="motorOff" hidden>인버터 전원 꺼짐 또는 감시 안 됨<span id="motorLast" class="muted"></span></div>
+    <div id="motorOn" class="mv">
+      <span id="freqNow">-</span>
+      <span>전류 <b id="ampNow">-</b></span>
+      <span>상태 <b id="motorState">-</b></span>
+      <span>고장 <b id="motorTrip">-</b></span>
+    </div>
+    <div id="freqBox">
+      <svg id="freq" viewBox="0 0 600 120" preserveAspectRatio="none" role="img" aria-label="최근 10분 주파수">
+        <line x1="0" x2="600" y1="40" y2="40"/><line x1="0" x2="600" y1="70" y2="70"/><line x1="0" x2="600" y1="90" y2="90"/>
+        <path id="freqLine" d=""/>
+      </svg>
+      <span class="gl" style="top:33.3%">40Hz 비상</span><span class="gl" style="top:58.3%">25Hz 강화</span><span class="gl below" style="top:75%">15Hz 평상</span>
+      <span id="freqEmpty" class="muted" hidden>최근 10분 값 없음</span>
+    </div>
+    <div class="axis muted"><span id="f0"></span><span>최근 10분 주파수 (0~60Hz)</span><span id="f1"></span></div>
+  </section>
+  <section class="card" id="eventsCard">
+    <h2>최근 상태 변화</h2>
+    <table><thead><tr><th>시각</th><th>바뀐 상태</th><th>비고</th></tr></thead><tbody id="events"></tbody></table>
+  </section>
+  <section class="card">
+    <h2>날짜별 기록</h2>
+    <div class="scroll"><table id="dayTable"><thead><tr><th>날짜</th><th>비상</th><th>비상 지속</th><th>환기 강화</th><th>수집 공백</th><th>PLC 무응답</th><th>기록 구간</th></tr></thead><tbody id="days"><tr><td colspan="7">불러오는 중</td></tr></tbody></table></div>
+    <h2 id="hourTitle" style="margin-top:20px">시간대별 비상</h2>
+    <div id="hours" class="hours" role="img"></div>
+    <div id="hourState" class="hstate" aria-hidden="true"></div>
+    <div class="axis muted"><span>0시</span><span>6시</span><span>12시</span><span>18시</span><span>23시</span></div>
+    <div id="hourLegend" class="legend muted"><span><i class="s-blue"></i>진입 가능(평상·강화)</span><span><i class="s-red"></i>진입 금지(비상·복구)</span><span><i class="s-down"></i>PLC 무응답·정지</span><span><i class="p-none"></i>데이터 없음</span></div>
+    <div class="muted" style="margin-top:10px">수집 공백은 수집기가 기록하지 못한 시간, PLC 무응답은 PLC가 답하지 않은 시간입니다. 사용하지 않을 때 PLC 전원을 끄므로, PLC 무응답에는 전원을 끈 시간이 들어 있습니다. 12/24 18:03 전은 v5 신호등 시기라 상태 칸을 비웠습니다. 날짜를 누르면 그날의 시간대별 비상을 봅니다.</div>
+  </section>
+  <details id="rawBox" class="card">
+    <summary>원본 값 (엔지니어용)</summary>
+    <div id="rawHead" class="muted">아직 수집된 행이 없습니다</div>
+    <div id="comm" class="muted" style="margin-top:4px"></div>
+    <div class="scroll"><table id="rawTable"><thead><tr><th>주소</th><th>10진</th><th>16진</th><th>비트 (15→0)</th><th>설명</th></tr></thead><tbody id="raw"></tbody></table></div>
+    <div class="muted" style="margin-top:10px">마지막으로 수집한 행의 값입니다. 타이머(T)와 설정(D00100~D00102)은 0.1초 단위입니다.</div>
+  </details>
+  </div>
+</main>
+<div id="tip" hidden></div>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const NAME = {normal: "평상", boost: "환기 강화", emergency: "비상", recovery: "복구", stop: "PLC 정지", none: "데이터 없음"};
+const PHASES = ["normal", "boost", "emergency", "recovery"];
+const NEXT = {normal: "다음: 환기 강화", boost: "다음: 평상", emergency: "복구 버튼을 누를 때까지 유지", recovery: "다음: 평상"};
+// PLC가 낸 속도 지령. Hz는 인버터 설정값이라 "설정"으로만 적는다(실제 값은 아래 주파수)
+const FAN = {stop: "정지", low: "저속 (P29 · 설정 St1 15Hz)", mid: "중속 (P2A · 설정 St2 25Hz)", high: "고속 (속도 단자 없음 · 설정 Frq 40Hz)"};
+const FAN_SHORT = {stop: "팬 정지", low: "팬 저속", mid: "팬 중속", high: "팬 고속"};
+const TERMS = bits => ["P1", "P6", "P7"].filter((_, i) => bits & [1, 32, 64][i]).join("·") || "없음";
+const HOUR_STATE = [["blue", "진입 가능"], ["red", "진입 금지"], ["down", "PLC 무응답·정지"], ["none", "데이터 없음"]];
+const LEVEL = {good: "정상", warn: "주의", bad: "이상", none: "알 수 없음"};
+let onPi = false, viewer = "public";               // 첫 응답 전과 서버가 끊겼을 때는 방문자 화면(안전한 쪽)
+const OFF = ["plc_fail", "stopped", "nodata", "server"];
+const pad = n => String(n).padStart(2, "0");
+const mdhm = ms => { const t = new Date(ms); return `${pad(t.getMonth() + 1)}/${pad(t.getDate())} ${pad(t.getHours())}:${pad(t.getMinutes())}`; };
+const listText = names => names.length > 5 ? names.slice(0, 5).join(", ") + ` 외 ${names.length - 5}개` : names.join(", ");
+const XG = " XG5000의 PLC 에러/경고 화면에서 자세히 확인하세요.";
+const hms = ms => new Date(ms).toTimeString().slice(0, 8);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+const dur = sec => { const n = Math.round(sec); return n < 60 ? `${n}초` : `${Math.floor(n / 60)}분 ${n % 60}초`; };
+const num = (id, value, unit) => $(id).replaceChildren(value == null ? "-" : String(value), ...(value == null ? [] : [el("small", unit)]));
+let cur = null, skew = 0;
+
+// level: 없음(빨강), "warn"(노랑), "info"(회색). note는 작은 글씨 한 줄
+function alertBox(title, text, cmd, level, note) {
+  const box = $("alert"), [a, b, c, d] = box.children;
+  box.hidden = !title;
+  box.classList.toggle("warn", level === "warn");
+  box.classList.toggle("info", level === "info");
+  if (!title) return;
+  text = text ? " " + text : "";
+  if (a.textContent === title && b.textContent === text && d.textContent === (note || "") && c.textContent === (cmd || "")) return;
+  a.textContent = title; b.textContent = text; c.textContent = cmd || ""; c.hidden = !cmd;
+  d.textContent = note || ""; d.hidden = !note;
+}
+
+// 마지막 정상 동작 시각: 지금 화면이 가진 값, 없으면 정상 기록이 있는 가장 최근 날
+function lastGood(s) {
+  if (s.valueAt) return mdhm(s.valueAt);
+  const d = days.find(x => !x.pending && x.lastOk);
+  return d ? `${d.label} ${d.lastOk}` : "";
+}
+
+// 방문자 화면에서 장비가 꺼져 있으면 비어 있는 위쪽 카드 대신 마지막으로 동작한 날을 보인다.
+// PLC만 켜고 팬을 돌리지 않은 날은 0만 보여 건너뛴다(비상+강화가 1 이상인 가장 최근 날)
+function lastActiveDay() {
+  return days.find(d => !d.pending && !d.v5 && d.emergency != null && d.emergency + d.boost > 0);
+}
+
+function showLastRun(equipmentOff) {
+  const day = equipmentOff ? lastActiveDay() : null;
+  const loading = equipmentOff && !day && days.some(d => d.pending);
+  $("lastRun").hidden = !day && !loading;
+  $("tabCollector").classList.toggle("equipment-off", !$("lastRun").hidden);
+  if (loading) {
+    $("lastRunDay").textContent = "지난 운전 기록을 불러오는 중입니다.";
+    $("lastRunStats").textContent = "";
+    return;
+  }
+  if (!day) return;
+  $("lastRunDay").textContent = day.label + (day.today ? " (오늘)" : "") + (day.lastOk ? ` · 그날 마지막 기록 ${day.lastOk}` : "");
+  $("lastRunStats").textContent = `비상 ${day.emergency}회 · 비상 지속 ${day.emergencySec ? dur(day.emergencySec) : "-"} · 환기 강화 ${day.boost}회(버튼 ${day.boostButton})`;
+}
+
+const CONN_LABEL = {ok: "정상 수신", plc_fail: "PLC 무응답", stopped: "수집 중단", nodata: "데이터 없음", server: "대시보드 서버 끊김"};
+function offNotice(s) {                    // 방문자에게 보이는 장비 꺼짐 안내(회색)
+  const when = lastGood(s);
+  const title = s.conn === "server" ? "잠시 연결이 끊겼습니다. 자동으로 다시 연결합니다." : "지금은 실제 장비가 꺼져 있거나 점검 중입니다.";
+  const text = "이 화면은 책상 위 실제 PLC로 만든 터널 진입 신호와 환기팬에 연결돼 있어, 사용하지 않을 때는 전원을 끕니다." +
+    (when ? ` 마지막 정상 동작: ${when}.` : "") + " 아래 날짜별 기록에서 지난 운영 결과를, 소개 탭에서 동작 원리를 볼 수 있습니다.";
+  alertBox(title, text, null, "info", "상태: " + CONN_LABEL[s.conn]);
+}
+
+function renderCards(cards) {
+  const box = $("status");
+  box.classList.toggle("stale", !cards);           // 서버와 끊기면 마지막 값을 흐리게
+  if (!cards) return;
+  box.replaceChildren(...cards.map(c => {
+    const card = el("section", null, "card st " + c.level), main = el("b");
+    card.setAttribute("aria-label", `${c.name}: ${c.main}, ${c.sub} (${LEVEL[c.level]})`);
+    main.append(el("i"), c.main);
+    card.append(el("h2", c.name), main, el("div", c.sub));
+    return card;
+  }));
+}
+
+function render(s) {
+  renderCards(s.cards);
+  if (s.onPi != null) onPi = s.onPi;
+  if (s.viewer) viewer = s.viewer;                  // 서버가 끊긴 응답에는 없으므로 마지막 값을 유지
+  const pub = viewer === "public", off = OFF.includes(s.conn);
+  const equipmentOffView = pub && off;              // 방문자에게 장비 꺼짐 화면을 보이는가
+  const op = (title, text) => alertBox(title, pub ? "" : text);     // 방문자에게는 제목만(운영자 지시문 숨김)
+  $("intro").hidden = !pub;
+  if (equipmentOffView) {
+    $("conn").className = "off";
+    $("conn").lastElementChild.textContent = s.conn === "server" ? "연결 끊김" : "장비 꺼짐";
+  } else {
+    $("conn").className = s.conn === "ok" ? "ok" : "bad";
+    $("conn").lastElementChild.textContent = CONN_LABEL[s.conn] + (s.last ? " · 마지막 수신 " + hms(s.last) : "");
+  }
+  showLastRun(equipmentOffView);
+  if (equipmentOffView) offNotice(s);
+  else if (s.conn === "server") alertBox("대시보드 서버와 연결이 끊겼습니다.", "dashboard.py가 실행 중인지 확인하세요.");
+  else if (s.conn === "plc_fail") alertBox("PLC에서 신호 값을 읽지 못하고 있습니다.", "PLC 전원과 RS-485 배선을 확인하세요.");
+  else if (s.conn !== "ok") alertBox("수집기가 멈춰 있습니다.", onPi
+    ? "노트북에서 아래 명령으로 파이의 수집기 상태를 확인하세요."
+    : "아래 명령으로 실행하면 자동으로 다시 표시됩니다.", s.cmd);
+  else if (s.alarms && s.alarms.errors.length) op("PLC에 에러가 있습니다.", listText(s.alarms.errors) + "." + XG);
+  else if (s.phase === "stop" && s.plc === "ERROR") op("PLC에 오류(ERROR)가 발생해 정지했습니다.", "PLC의 ERR 표시등과 XG5000의 오류 내용을 확인하세요.");
+  else if (s.phase === "stop") op("PLC가 정지(STOP) 상태입니다.", "진입 신호와 환기팬이 동작하지 않습니다. PLC를 RUN으로 바꾸면 자동으로 다시 표시됩니다.");
+  else if (s.fault) op("진입 신호 동작이 멈춘 것 같습니다.", s.plc === "RUN" ? "PLC는 RUN 상태입니다. 프로그램과 출력 배선을 확인하세요." : "PLC가 STOP 상태인지 확인하세요.");
+  else if (s.alarms && s.alarms.warnings.length) alertBox("PLC에 경고가 있습니다.", pub ? "" : listText(s.alarms.warnings) + "." + XG, null, "warn");
+  else alertBox();
+  renderMotor(s.motor, s.now, (s.windowSec || 600) * 1000);
+  if (!s.stats) return;
+
+  $("fanCmd").textContent = "PLC 지령: " + (s.fan ? FAN[s.fan] : "-");
+  renderFanCheck(s.fanCheck);
+  num("emergency", s.stats.emergency, "회");
+  $("emergencySec").textContent = s.stats.emergencySec ? dur(s.stats.emergencySec) : "-";
+  num("boost", `${s.stats.boost} (${s.stats.boostButton})`, "회");
+
+  const span = s.windowSec * 1000, from = s.now - span;
+  $("t0").textContent = hms(from); $("t1").textContent = hms(s.now);
+  $("track").replaceChildren(...s.segments.filter(g => g.e > from).map(g => {
+    const a = Math.max(g.s, from), b = el("b", null, "p-" + g.p);
+    b.style.left = (a - from) / span * 100 + "%";
+    b.style.width = Math.max(0.1, (g.e - a) / span * 100) + "%";
+    b.dataset.tip = `${NAME[g.p]} ${hms(g.s)} ~ ${hms(g.e)} (${Math.round((g.e - g.s) / 1000)}초)`;
+    return b;
+  }));
+  $("marks").replaceChildren(...s.presses.filter(t => t > from).map(t => {
+    const m = el("span"); m.append(document.querySelector(".legend .tri").cloneNode(true));
+    m.style.left = (t - from) / span * 100 + "%"; m.dataset.tip = "강화 버튼 " + hms(t);
+    return m;
+  }));
+  const rows = s.events.map(v => { const r = el("tr"); r.append(el("td", hms(v.t)), el("td", NAME[v.to]), el("td", eventNote(v))); return r; });
+  if (!rows.length) { const r = el("tr"), c = el("td", "아직 기록이 없습니다."); c.colSpan = 3; c.style.textAlign = "left"; r.append(c); rows.push(r); }
+  $("eventsCard").hidden = equipmentOffView && !s.events.length;      // 오늘 변화는 꺼진 뒤에도 보임
+  $("events").replaceChildren(...rows);
+}
+
+function eventNote(v) {
+  if (v.to === "boost") return ({timer: "평상 시간이 다 됨", button: "강화 버튼"})[v.by] || "시작 방법 확인 불가";
+  if (v.to === "emergency") return v.sec == null ? "비상 중" : "비상 " + dur(v.sec) + " 뒤 복구";
+  return "";
+}
+
+const FREQ_W = 600, FREQ_H = 120, FREQ_MAX = 60;     // 그래프 좌표(viewBox)와 세로 최대값(Hz)
+
+// 점은 값이 바뀔 때만 오므로 계단 모양으로 그린다: 앞 값을 다음 점까지 유지한 뒤 바뀐다. null에서 선을 끊는다.
+// endMs가 있으면 마지막 값을 그 시각까지 잇는다(인버터가 응답 중일 때만 넘긴다).
+function freqPath(points, from, span, endMs) {
+  const x = t => ((t - from) / span * FREQ_W).toFixed(1);
+  const y = hz => (FREQ_H - Math.min(hz, FREQ_MAX) / FREQ_MAX * FREQ_H).toFixed(1);
+  let d = "", prev = null;
+  for (const [t, hz] of points) {
+    const held = prev != null && prev[1] != null;
+    if (held) d += ` H${x(t)}`;
+    if (hz != null) d += held ? ` V${y(hz)}` : ` M${x(t)} ${y(hz)}`;
+    prev = [t, hz];
+  }
+  if (endMs != null && prev && prev[1] != null) d += ` H${x(endMs)}`;
+  return d.trim();
+}
+
+function renderFanCheck(c) {      // 지령과 인버터 단자가 3초 넘게 다르면 경고(한 행 어긋남은 서버가 걸러 냄)
+  const box = $("fanCheck");
+  box.classList.toggle("warn", !!c && !c.ok);
+  if (!c) box.textContent = "";
+  else if (c.same) box.textContent = `인버터 단자도 지령과 같음 (${TERMS(c.inv)})`;
+  else if (c.ok) box.textContent = `인버터 단자가 지령을 따라가는 중 (지령 ${TERMS(c.plc)}, 인버터 ${TERMS(c.inv)})`;
+  else box.textContent = `지령과 인버터 단자가 다릅니다: 지령 ${TERMS(c.plc)}, 인버터 ${TERMS(c.inv)} (${hms(c.since)}부터)`;
+}
+
+let fanSec = null;                // 지금 회전 주기. 같은 값을 다시 넣으면 애니메이션이 튀므로 바뀔 때만 넣는다
+function renderFan(m) {
+  const icon = $("fanIcon"), on = m.conn === "ok", hz = on ? Math.round(m.freqHz) : 0;
+  icon.classList.toggle("off", !on);
+  icon.classList.toggle("spin", hz > 0);
+  icon.classList.toggle("rev", m.dir === "reverse");
+  const sec = hz > 0 ? +(24 / hz).toFixed(2) : null;    // 40Hz에서 한 바퀴 0.6초(보기 좋은 값)
+  if (sec && sec !== fanSec) $("fanBlades").style.animationDuration = sec + "s";
+  fanSec = sec;
+  $("fanDir").textContent = !on ? "감시 안 됨" : hz === 0 ? "멈춤" : (m.dir === "reverse" ? "↺ 역방향 " : "↻ 정방향 ") + hz + "Hz";
+}
+
+function renderMotor(m, now, span) {
+  $("motor").classList.toggle("stale", !m);         // 서버와 끊기면 마지막 값을 흐리게
+  if (!m) return;
+  const on = m.conn === "ok";
+  renderFan(m);
+  $("motorOff").hidden = on;
+  $("motorOn").hidden = !on;
+  $("motorLast").textContent = !on && m.valueAt ? " · 마지막 값 " + hms(m.valueAt) : "";
+  if (on) {
+    $("freqNow").textContent = m.freqHz.toFixed(1) + " Hz";
+    $("ampNow").textContent = m.currentA.toFixed(1) + " A";
+    $("motorState").textContent = m.state;
+    $("motorTrip").textContent = m.trip || "없음";
+    $("motorTrip").className = m.level === "good" ? "" : "t-" + m.level;
+  }
+  const from = now - span;
+  $("f0").textContent = hms(from); $("f1").textContent = hms(now);
+  $("freqLine").setAttribute("d", freqPath(m.points, from, span, m.conn === "ok" ? now : null));
+  $("freqEmpty").hidden = m.points.some(p => p[1] != null);
+  $("freq").setAttribute("aria-label", "최근 10분 주파수" + (on ? `, 지금 ${m.freqHz.toFixed(1)}Hz` : ", 지금 값 없음"));
+}
+
+const SWITCH = {local: "현장(LOCAL)", off: "끔(OFF) — 팬 정지", remote: "원격(REMOTE)", unknown: "알 수 없음(배선 확인)"};
+
+function stallReason(s) {     // 래더 v7: 스위치 끔이면 팬이 서고, 정지 버튼·팬 이상 뒤에는 끔을 거쳐야 다시 돈다
+  return s.switch === "off" ? "전환 스위치가 끔(OFF)이라 팬이 멈춰 평상 시간이 흐르지 않습니다"
+                            : "팬이 멈춰 평상 시간이 흐르지 않습니다(정지 버튼·팬 이상이면 전환 스위치를 끔으로 했다가 되돌리세요)";
+}
+
+function tick() {            // 남은 시간은 0.1초마다 화면에서 계산
+  const s = cur, live = s && s.conn === "ok" && !s.fault && PHASES.includes(s.phase);
+  let red = false;
+  if (live) {
+    const age = Math.max(0, (Date.now() - skew - s.valueAt) / 1000);
+    const t = s.settings;
+    red = s.phase === "emergency" || s.phase === "recovery";
+    const left = s.remaining == null ? null : Math.max(0, s.remaining - age);
+    const stalled = s.phase === "normal" && s.fan === "stop";            // 팬이 서면 평상 시간이 흐르지 않음
+    const phaseName = s.phase === "emergency" && s.remoteEmergency ? "비상(원격으로 걸림)" : NAME[s.phase];
+    $("phase").textContent = red ? "진입 금지" : "진입 가능";
+    $("note").textContent = `${phaseName} · ${FAN_SHORT[s.fan] || "팬 -"} · ` + (stalled ? stallReason(s) : NEXT[s.phase]);
+    $("left").replaceChildren(...(left != null ? [String(Math.ceil(left)), el("small", "초 남음")] : ["-"]));
+    $("setting").textContent = t
+      ? `PLC 설정: 평상 ${t.normal}초 · 환기 강화 ${t.boost}초 · 복구 ${t.recovery}초`
+      : "PLC의 설정 시간을 읽지 못해 남은 시간을 표시하지 않습니다.";
+  } else {
+    $("phase").textContent = s && s.phase === "stop" ? (s.plc === "ERROR" ? "PLC 오류" : "PLC 정지") : s && s.fault ? "동작 확인 필요" : "상태 알 수 없음"; $("left").textContent = "-"; $("note").textContent = ""; $("setting").textContent = "-";
+  }
+  $("switchLine").textContent = "전환 스위치: " + (s && s.conn === "ok" && SWITCH[s.switch] || "-");
+  for (const p of PHASES) document.querySelector(".mode ." + p).classList.toggle("on", live && s.phase === p);
+  $("modeNote").textContent = live && s.phase === "boost" && s.mode ? ({button: "강화 버튼으로 시작", timer: "평상 시간이 다 돼 시작"})[s.mode] : "";
+  document.querySelector(".lamp.red").classList.toggle("on", live && red);
+  document.querySelector(".lamp.blue").classList.toggle("on", live && !red);
+}
+
+// 원본 값 설명: 래더 v7 생성기(build7.py)와 G-1 구현보고서로 의미가 확인된 것만
+const RAW_DESC = {
+  PW0: "입력 · P00000 전환 스위치 원격 · P00002 비상 버튼 · P00003 복구 버튼 · P00004 강화 버튼 · P00005 전환 스위치 현장 · P00006 정지 버튼(평소 켜짐) · P00007 인버터 고장 · P00008 팬 운전 중",
+  PW2: "출력 · P00025 빨간(진입 금지) · P00026 파란(진입 가능) · P00028 팬 운전 · P00029 저속 · P0002A 중속",
+  MW0: "M00005 팬 운전 조건 · M00006 팬 이상 · M00007 현장 정상 · M00008 재투입 확인 · M00009 운전 신호 없음 · M0000A 평상 · M0000B 환기 강화 · M0000C 비상 · M0000D 복구 · M0000E 원격 비상 요청(같은 스캔에 지워 보통 0) · M0000F 복구 요청",
+  MW1: "M00010 평상 중 강화 버튼·원격 강화 · M00011 비상·복구 아님 · M00012 평상이고 팬이 돎 · M00013 원격 강화 요청(보통 0) · M00014 원격으로 걸린 비상 · M00015 원격 비상 받음 · M00016 비상 입력 · M00017 원격 강화 받음 · M00018 전환 스위치 끔",
+  TW1: "T0001 평상 경과(팬이 돌 때만)", TW2: "T0002 환기 강화 경과", TW3: "T0003 복구 경과", TW7: "T0007 운전 신호 없음 경과", TW8: "T0008 속도 단자 먼저 바꾼 뒤 운전",
+  DW100: "평상 시간 설정", DW101: "환기 강화 시간 설정", DW102: "복구 시간 설정",
+  FW0: "운전 상태(_SYS_STATE)", FW2: "에러 플래그", FW3: "에러 플래그", FW4: "경고 플래그", FW5: "경고 플래그",
+};
+const rawBox = $("rawBox"), rawRows = new Map(), COMM_SLOW_MS = 800;
+const store = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v); } catch { return null; } };
+rawBox.open = location.hash === "#raw" || store("plc.raw.open") === "1";   // 저장소를 막은 브라우저도 동작
+rawBox.addEventListener("toggle", () => {
+  store("plc.raw.open", rawBox.open ? "1" : "0");
+  if (rawBox.open && cur) renderRaw(cur);
+});
+function renderRaw(s) {
+  if (!rawBox.open || s.conn === "server") return;      // 접혀 있으면 그리지 않음, 서버가 끊기면 마지막 값을 둠
+  const raw = s.raw;
+  $("rawHead").textContent = raw ? `마지막 행 ${raw.ts} · ${raw.status}${raw.mode ? " · " + raw.mode : ""}` : "아직 수집된 행이 없습니다";
+  const c = s.comm, slow = c && (c.avgMs >= COMM_SLOW_MS || c.retry > 0);   // 주기 1000ms의 80% 이상이거나 재시도
+  $("comm").textContent = !c ? "통신 정보 없음(수집기가 응답 시간을 기록하지 않음)"
+    : `${slow ? "주의 · " : ""}통신(최근 10분): 평균 ${c.avgMs == null ? "-" : c.avgMs}ms · 최대 ${c.maxMs == null ? "-" : c.maxMs}ms · 재시도 ${c.retry}회 · 무응답 ${c.fail}회 · 오늘 재시도 ${c.retryToday}회`;
+  $("comm").classList.toggle("warn", !!slow);
+  const vals = raw ? raw.values : [];
+  if (vals.map(v => v[0]).join() !== [...rawRows.keys()].join()) {      // 열이 바뀔 때만 행을 새로 만듦
+    rawRows.clear();
+    $("raw").replaceChildren(...vals.map(([k]) => {
+      const r = el("tr");
+      r.append(el("td", "%" + k), el("td"), el("td", null, "mono"), el("td", null, "mono"), el("td"));
+      rawRows.set(k, r);
+      return r;
+    }));
+  }
+  for (const [k, v] of vals) {
+    const c = rawRows.get(k).cells, w = v == null ? null : v & 0xFFFF;
+    const bits = /^[PMF]W/.test(k), time = /^TW|^DW10[0-2]$/.test(k);
+    c[1].textContent = v == null ? "-" : String(v);
+    c[2].textContent = w == null ? "-" : "0x" + w.toString(16).toUpperCase().padStart(4, "0");
+    c[3].textContent = w == null || !bits ? "—" : w.toString(2).padStart(16, "0").replace(/(\d{4})(?=\d)/g, "$1 ");
+    c[4].textContent = (RAW_DESC[k] || "") + (time && v != null ? `${RAW_DESC[k] ? " · " : ""}${(v / 10).toFixed(1)}초` : "");
+  }
+}
+
+async function poll() {
+  try {
+    const r = await fetch("/api/state", {signal: AbortSignal.timeout(4000)});
+    if (!r.ok) throw new Error(r.status);
+    cur = await r.json(); skew = Date.now() - cur.now;
+  } catch { cur = {conn: "server", last: cur && cur.last, valueAt: cur && cur.valueAt}; }
+  render(cur); tick(); renderRaw(cur);
+  setTimeout(poll, 1000);
+}
+
+let days = [], selDay = null;
+function dayStateCells(d) {         // 비상·비상 지속·환기 강화 칸. v5 신호등 시기와 옛 저장값은 비운다
+  if (d.v5 || d.emergency == null) { const c = el("td", "v5 신호등 시기", "muted"); c.colSpan = 3; return [c]; }
+  const from = d.v6From ? ` (${d.v6From}부터)` : "";
+  return [el("td", d.emergency + "회" + from), el("td", d.emergencySec ? dur(d.emergencySec) : "-"),
+          el("td", `${d.boost}회 (버튼 ${d.boostButton})`)];
+}
+function renderDays() {
+  if (!days.some(d => d.day === selDay && !d.pending)) selDay = days.length ? days[0].day : null;
+  $("days").replaceChildren(...days.map(d => {
+    const r = el("tr"), name = d.label + (d.today ? " (오늘)" : "");
+    if (d.pending) { const c = el("td", "계산 중"); c.colSpan = 6; c.style.textAlign = "left"; r.append(el("td", name), c); return r; }
+    r.append(el("td", name), ...dayStateCells(d), el("td", d.gapText), el("td", d.failText), el("td", d.first ? `${d.first}~${d.last}` : "-"));
+    r.tabIndex = 0; r.className = d.day === selDay ? "sel" : "";
+    r.setAttribute("aria-selected", d.day === selDay);
+    const pick = () => { selDay = d.day; renderDays(); };
+    r.addEventListener("click", pick);
+    r.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } });
+    return r;
+  }));
+  const d = days.find(x => x.day === selDay);
+  if (!d) { $("hours").replaceChildren(); $("hourState").replaceChildren(); return; }
+  const he = d.v5 || !d.hourEmergency ? Array(24).fill(0) : d.hourEmergency, hb = d.hourBoost || Array(24).fill(0);
+  const max = Math.max(1, ...he), hs = d.hourState;      // 재계산 전 저장값에는 hourState가 없음
+  const state = h => {                                           // "진입 가능 10분 · 진입 금지 38분"
+    const s = hs && hs[h];
+    return s ? HOUR_STATE.filter(([k]) => s[k]).map(([k, name]) => `${name} ${s[k]}분`).join(" · ") : "";
+  };
+  $("hourTitle").textContent = `${d.label}${d.today ? " (오늘)" : ""} 시간대별 비상 · ` + (d.v5 ? "v5 신호등 시기" : `합계 ${d.emergency}회`);
+  $("hours").setAttribute("aria-label", he.map((v, h) => `${h}시 ${v}회` + (state(h) && ` (${state(h)})`)).join(", "));
+  $("hours").replaceChildren(...he.map((v, h) => {
+    const b = el("b", null, v ? "" : "zero");
+    b.style.height = v / max * 100 + "%";
+    b.title = `${h}시: 비상 ${v}회, 환기 강화 ${hb[h]}회` + (state(h) && ` · ${state(h)}`);
+    return b;
+  }));
+  $("hourLegend").hidden = !hs;
+  $("hourState").replaceChildren(...(hs || []).map((s, h) => {
+    const b = el("b", null, s ? (s.main === "none" ? "p-none" : "s-" + s.main) : "");
+    if (s) b.title = `${h}시: ${state(h)}`;
+    return b;
+  }));
+}
+
+async function pollDays() {
+  try {
+    const r = await fetch("/api/history", {signal: AbortSignal.timeout(10000)});
+    if (r.ok) { days = (await r.json()).days; renderDays(); if (cur) render(cur); }   // 꺼짐 안내의 "마지막 정상 동작" 갱신
+  } catch {}
+  setTimeout(pollDays, days.some(d => d.pending) ? 10000 : 60000);   // 계산 중이면 자주 확인
+}
+
+const tip = $("tip");
+$("chart").addEventListener("pointermove", e => {
+  const t = (e.target.closest("[data-tip]") || e.target).dataset.tip;
+  tip.hidden = !t;
+  if (!t) return;
+  tip.textContent = t;
+  tip.style.left = Math.min(e.clientX + 12, innerWidth - tip.offsetWidth - 8) + "px";
+  tip.style.top = e.clientY - 44 + "px";
+});
+$("chart").addEventListener("pointerleave", () => { tip.hidden = true; });
+setInterval(tick, 100);
+poll();
+pollDays();
+
+// 탭: 기본은 수집·모니터링. 원격 제어는 처음 열 때 불러온다(기본 화면 방문자는 plc-remote에 요청하지 않음)
+// 원격 제어 주소가 없으면 서버가 그 탭 단추를 숨긴다. 숨긴 탭은 화살표 키와 #remote에서도 건너뛴다
+const TABS = [["tab-collector", "tabCollector"], ["tab-remote", "tabRemote"], ["tab-about", "tabAbout"]]
+  .filter(([tab]) => !$(tab).hidden);
+function showTab(id, focus) {
+  for (const [tab, panel] of TABS) {
+    const on = tab === id;
+    $(tab).setAttribute("aria-selected", on);
+    $(tab).tabIndex = on ? 0 : -1;
+    $(panel).hidden = !on;
+  }
+  const remote = id === "tab-remote", frame = $("remoteFrame");
+  if (remote && !frame.src) frame.src = frame.dataset.src;
+  const video = $("demoVideo");                     // 데모 영상도 소개 탭을 처음 열 때만 불러온다(자동 재생 없음)
+  if (id === "tab-about" && !video.src) video.src = video.dataset.src;
+  $("conn").hidden = id !== "tab-collector";        // 연결 표시는 수집·모니터링 기준이라 다른 탭에서는 숨김
+  if (focus) $(id).focus();
+}
+for (const [tab] of TABS) $(tab).addEventListener("click", () => showTab(tab));
+document.querySelector(".tabs").addEventListener("keydown", e => {
+  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+  const i = TABS.findIndex(([tab]) => tab === document.activeElement.id);
+  if (i < 0) return;
+  e.preventDefault();
+  showTab(TABS[(i + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length][0], true);
+});
+if (location.hash === "#remote" && !$("tab-remote").hidden) showTab("tab-remote");
+else if (location.hash === "#about") showTab("tab-about");
+</script>
+</body>
+</html>

@@ -1,0 +1,23 @@
+{
+  "serial": {
+    "port": "auto",
+    "baudrate": 9600,
+    "parity": "N",
+    "bytesize": 8,
+    "stopbits": 1
+  },
+  "station": 1,
+  "interval_sec": 1.0,
+  "response_timeout_sec": 1.0,
+  "reconnect_sec": 5.0,
+  "items": [
+    {"name": "P_IN",  "device": "%PW0",  "count": 1},
+    {"name": "P_OUT", "device": "%PW2",  "count": 1},
+    {"name": "M",     "device": "%MW0",  "count": 4},
+    {"name": "M10",   "device": "%MW10", "count": 1},
+    {"name": "C",     "device": "%CW0",  "count": 2},
+    {"name": "T",     "device": "%TW0",  "count": 10},
+    {"name": "SET",   "device": "%DW100", "count": 4},
+    {"name": "STATE", "device": "%FW0",  "count": 6}
+  ]
+}

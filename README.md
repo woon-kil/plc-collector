@@ -1,0 +1,180 @@
+# plc-collector
+
+책상 위 실제 PLC(LS XBC-DR32H)로 만든 **터널 진입 신호와 환기팬(3상 모터)**을 RS-485로 1초마다 읽어, 라즈베리파이에서 실시간 대시보드로 보여 주는 프로젝트입니다.
+
+- 대시보드는 **읽기 전용**입니다. 원격 화면(별도 서비스 plc-remote)은 공개 주소에서 늘 보기 전용이고, 원격 비상·원격 환기 강화는 현장 관리자가 집 안 네트워크에서 PIN으로 로그인했을 때만 됩니다. 복구와 정지, 그 밖의 운전 조작은 현장에서만 합니다.
+- 공개 주소: (공개 여부를 정한 뒤 적습니다)
+- 데모 영상(약 2분): [YouTube](https://youtu.be/EJ5rLOVUr4I) — 비상 → 복구 → 평상 → 환기 강화 → 정지를 실제 장비(웹캠)와 대시보드로 함께 보여 줍니다.
+- 데모 영상 2(원격 제어, 약 3분): [YouTube](https://youtu.be/mq9Il4rZTZk) — 전환 스위치가 원격일 때만 되는 원격 환기 강화·원격 비상, 현장 복구, 공개 주소의 보기 전용 화면을 보여 줍니다.
+
+## 구성
+
+```
+ PLC (LS XBC-DR32H, 래더 v7)
+  │  RS-485 · LS Cnet(XGT 전용 프로토콜) · USB 변환기
+  ▼
+ 라즈베리파이 4 (Ubuntu, systemd)
+  ├─ plc-collector  ← 이 저장소: 1초 수집 → 날짜별 CSV → 실시간 대시보드 ──HTTPS──▶ 브라우저(PC·휴대폰)
+  │                    └─ bridge.py ─MQTT─▶ mosquitto ─1884(집 안, 읽기 전용)─▶ 구독자
+  └─ plc-remote     ← 별도 저장소: 원격 화면(공개는 보기 전용, 집 안+PIN에서 원격 비상·강화) ┘
+  ▲
+  │  RS-485 · Modbus RTU(읽기 전용) · USB 변환기
+ 인버터 (LS iG5A) + 3상 모터(환기팬)  ◀── PLC가 릴레이 3개(운전, 저속, 중속)로 움직임
+```
+
+## 동작
+
+| 상태 | 진입 신호 | 환기팬 | 다음 상태 |
+|---|---|---|---|
+| 평상 | 파란 (진입 가능) | 저속 15Hz | 팬이 60초 돌면 환기 강화. 강화 버튼으로 바로 강화 |
+| 환기 강화 | 파란 (진입 가능) | 중속 25Hz | 30초 뒤 평상 |
+| 비상 | 빨간 (진입 금지) | 고속 40Hz | 현장의 복구 버튼을 누를 때까지 유지 |
+| 복구 | 빨간 (진입 금지) | 고속 40Hz | 10초 뒤 평상. 그사이 비상 버튼을 누르면 다시 비상 |
+
+- 비상 버튼은 언제든 비상으로 바꿉니다. 비상을 푸는 것은 현장의 복구 버튼뿐입니다.
+- 팬은 3단 전환 스위치가 현장(LOCAL)이나 원격(REMOTE)일 때 돌고, 끔(OFF)이면 멈춥니다. 팬이 멈추면 평상 시간도 흐르지 않습니다.
+- 원격 비상·원격 환기 강화 요청은 전환 스위치가 원격(REMOTE)일 때만 PLC가 받습니다(래더가 직접 확인).
+- PLC 전원을 켜면 늘 비상으로 시작합니다(안전한 쪽). 대시보드는 이 비상을 횟수에 넣지 않습니다.
+- 시간 값은 PLC 데이터 레지스터(D00100~D00102)에 있어, 프로그램을 고치지 않고 바꿀 수 있습니다.
+- 정지 버튼, 인버터 고장, PLC 전원 복귀 뒤에는 전환 스위치를 끔(OFF)으로 했다가 되돌려야 팬이 다시 돕니다.
+
+I/O 맵과 래더(v7, 37렁) 설명은 대시보드의 **소개** 탭(`dashboard.html`)에 있습니다. 래더가 바뀌면 소개 탭과 이 README를 함께 고칩니다.
+
+2026-12-24 18:03 전에는 같은 장비가 보행자 신호등(래더 v5)이었습니다. 그 전 기록은 대시보드 날짜별 기록에 "v5 신호등 시기"로 보입니다.
+
+## 기능
+
+| 기능 | 파일 |
+|---|---|
+| LS Cnet 통신 클라이언트. 라이브러리 없이 프로토콜 문서로 구현 | `xgt_client.py` |
+| PLC 1초 수집, 날짜별 CSV. 변환기가 빠지면 다시 연결하고, 30초 동안 응답이 없으면 포트를 다시 엶 | `collector.py`, `config.json` |
+| 인버터 수집: 주파수, 전류, 상태, 고장. 읽기 함수(03)만 보냄 | `inverter.py`, `inverter.json` |
+| 실시간 대시보드 (아래 목록) | `dashboard.py`, `dashboard.html` |
+| 문제 알림 메일: 수집 멈춤, PLC 무응답·에러, 백업, 온도 등. 파이에서 5분마다 확인 | `alert.py` |
+| 이중 백업: 파이는 매시간 USB 메모리로, 노트북은 6시간마다 OneDrive로 | `backup.py`, `backup.ps1` |
+| MQTT 발행: PLC·인버터 상태를 1초마다. 구독하지 않고 PLC에 쓰지 않음 | `bridge.py`, `deploy/` |
+| 파이 서비스 등록·관리 | `pi_service.sh` |
+
+대시보드가 보여 주는 것:
+- 진입 신호와 상태, 남은 시간, 최근 상태 변화
+- 최근 10분 타임라인
+- 환기팬 회전 표시, PLC 지령과 인버터 단자 대조, 최근 10분 주파수 그래프
+- 날짜별 기록(비상·환기 강화 횟수), 통신 품질, 원본 레지스터 값
+
+## 실행
+
+필요한 것: Python 3, `pyserial`. 나머지는 표준 라이브러리입니다.
+
+노트북(Windows):
+```
+python collector.py          # config.json 기준 수집 → data/plc_YYYYMMDD.csv
+python collector.py --once   # 한 번 읽어 화면에 출력
+python dashboard.py          # http://127.0.0.1:8765
+```
+
+라즈베리파이:
+```
+sudo ./pi_service.sh install            # 수집기와 대시보드 등록·시작
+sudo ./pi_service.sh install-inverter   # 인버터 수집기 등록·시작
+./pi_service.sh status                  # 상태 확인
+./pi_service.sh restart dashboard       # 대시보드만 다시 시작 (수집 공백 없음)
+./pi_service.sh restart bridge          # MQTT 발행 다시 시작 (수집 공백 없음)
+```
+
+`dashboard.py`를 바꾸면 대시보드와 MQTT 발행을 **둘 다** 다시 시작합니다. 발행(`bridge.py`)이 같은 코드로 상태를 계산하기 때문입니다.
+
+MQTT 브로커와 발행 서비스 (라즈베리파이, 저장소 폴더에서):
+```
+sudo apt install mosquitto mosquitto-clients python3-paho-mqtt
+sudo install -o root -g mosquitto -m 640 deploy/plc-readonly.acl /etc/mosquitto/plc-readonly.acl
+sudo install -o root -g root -m 644 deploy/mosquitto-plc.conf /etc/mosquitto/conf.d/plc.conf
+sudo systemctl restart mosquitto
+sudo ufw allow from <LAN 대역> to any port 1884 proto tcp
+sudo ./pi_service.sh install-bridge     # 다시 시작은 ./pi_service.sh restart bridge
+```
+
+- 알림 메일 계정은 저장소 밖의 사용자 설정 파일에 둡니다. 자세한 내용은 `alert.py` 머리말에 있습니다.
+- 명령의 전체 목록은 `pi_service.sh` 머리말에 있습니다.
+
+## 시험
+
+```
+python -m unittest
+```
+PLC와 COM 포트 없이 돌아갑니다. 2026-12-25 기준 254개가 통과하고, 약 100초 걸립니다.
+
+## MQTT로 받기
+
+집 안 네트워크에서 구독합니다. 1884는 읽기만 되고, 1883은 파이 안 전용입니다.
+```
+mosquitto_sub -h <파이 주소> -p 1884 -t 'plc-demo/#' -v
+```
+
+| 주제 | 보내는 때 | retained | QoS | 내용 |
+|---|---|---|---|---|
+| `plc-demo/plc1/status` | 접속할 때, PLC 연결 상태가 바뀔 때. 비정상으로 끊기면 브로커가 대신 보냄 | 예 | 1 | `bridge`("up"/"down"), `plc`(연결 상태), `ts` |
+| `plc-demo/plc1/state` | 1초마다 | 예 | 0 | `scenario, now, conn, plc, phase, mode, fan, switch, remoteEmergency, settings, remaining, valueAt, fault, alarms, fanCheck` |
+| `plc-demo/plc1/inverter` | 1초마다 | 예 | 0 | `conn, freq_hz, current_a, state, trip, ts` |
+| `plc-demo/plc1/event` | 상태(`phase`)가 바뀔 때만 | 아니오 | 1 | `type, from, to, mode, ts` |
+
+`state`의 값:
+
+| 키 | 값 |
+|---|---|
+| `scenario` | `"tunnel-v7"`(래더 v7: REMOTE에서도 팬이 돌고 원격 요청을 받음). 2026-12-25 G-3 배포 전에는 `"tunnel-v6"`, 2026-12-24 18:03 전에는 이 키가 없고 신호등(v5) 뜻의 값이 나갔습니다 |
+| `phase` | `normal`(평상), `boost`(환기 강화), `emergency`(비상), `recovery`(복구), `stop`(PLC STOP), `null`(알 수 없음) |
+| `mode` | 강화가 시작된 방법: `timer`(평상 시간이 다 됨), `button`(강화 버튼). 강화가 아니면 `null` |
+| `fan` | PLC가 인버터에 낸 지령: `stop`, `low`(저속 15Hz), `mid`(중속 25Hz), `high`(고속 40Hz) |
+| `switch` | 3단 전환 스위치 자리: `local`(현장), `off`(끔, 팬 정지), `remote`(원격), `unknown`(현장·원격이 함께 켜짐 = 배선 이상). 못 읽으면 `null` |
+| `remoteEmergency` | 지금 비상이 원격 요청으로 걸린 것이면 `true`(PLC M00014), 아니면 `false`. 못 읽으면 `null` |
+| `settings` | PLC 설정 시간(초): `normal`, `boost`, `recovery` |
+| `fanCheck` | 지령과 인버터 입력 단자 대조: `ok`(3초 이상 계속 다르면 false), `same`(지금 같은지), `plc`·`inv`(단자 비트 P1=1, P6=32, P7=64), `since`. PLC나 인버터를 못 받으면 `null` |
+
+
+- PLC 값(`state`)은 대시보드와 같은 이름(camelCase)이고, 인버터 값은 `freq_hz`처럼 밑줄 이름(snake_case)입니다.
+- 시각(`ts`, `now`, `valueAt`)은 밀리초 단위 유닉스 시각입니다.
+- 인버터 전원이 꺼져 있으면 `inverter`의 `conn`은 "off"이고, 나머지 값은 `null`입니다.
+- `status`의 `bridge`가 "down"이면 발행이 멈춘 것입니다. 발행 서비스가 다시 켜질 때는 첫 계산(몇 초)이 끝난 뒤 up을 보냅니다.
+- `event`의 `from`이 `null`이면 그 전 상태를 모르는 것입니다. PLC 전원을 켜면 `from: null, to: "emergency"`가 나갑니다.
+
+## 보안 설계
+
+- 대시보드는 CSV를 읽기만 합니다. PLC와 COM 포트에는 접근하지 않습니다.
+- 보안 헤더(CSP 등)를 보내고, Host 헤더를 검사합니다.
+- 공개 주소 방문자와 운영자의 화면이 다릅니다. 복구 명령 같은 운영 정보는 운영자에게만 보입니다.
+- 제어는 별도 서비스(plc-remote)로 나누었습니다.
+- MQTT 발행은 1883(파이 안 전용)으로만 하고, 집 안 구독용 1884는 읽기 전용 권한 파일(ACL)로 발행을 막습니다. 방화벽은 집 안 대역만 허용하고, 공유기 포트포워딩은 하지 않습니다.
+
+## 지금 한계 (2026-12-25 기준)
+
+- 원격 쓰기는 원격 비상과 원격 환기 강화 두 가지뿐이고, 집 안 네트워크 + PIN 로그인 + 전환 스위치 원격(REMOTE)일 때만 됩니다. 복구와 정지는 원격으로 하지 않습니다(안전 쪽).
+- USB 수신 오류는 좋아졌지만 아직 관찰 중입니다. 신호등 시기에는 약 400바퀴(약 4시간 40분)에 1번 났습니다. 12/24 원격 제어 쪽 USB 연장선을 바꾸고 램프 릴레이를 뺀 뒤로는, 12/25 12:20까지 PLC가 답한 약 23시간 동안 수신 멈춤과 커널 USB 오류가 0번입니다(그 사이 무응답 3번은 배선 작업으로 PLC 전원을 끈 때). 다시 나도 30초 뒤 포트를 다시 열어 스스로 복구합니다.
+- MQTT는 집 안 네트워크에서만, 계정 없이 읽기 전용으로 열려 있습니다. 밖으로 공개하려면 계정과 TLS가 먼저 필요합니다 (예정).
+- OPC UA 출력과 화면에서 속도를 바꾸는 기능은 **아직 없습니다** (예정).
+
+## 문제 해결 기록
+
+`docs/`에 단계마다 플랜과 완료 보고서가 있습니다. 대표적인 것:
+
+- [PLC 에러 LED 점멸 해결](docs/261212-0041-PLC에러LED점멸해결-완료보고서.md)
+- [USB 변환기 분리 시 재연결](docs/261212-0956-USB변환기분리시재연결-완료보고서.md)
+- [USB 수신 멈춤 해결](docs/261216-1506-USB수신멈춤해결-완료보고서.md)
+- [대시보드 공개 대비 보안 수정](docs/261214-1411-대시보드공개대비보안수정-완료보고서.md)
+- [신호등 래더 v5](docs/261215-1448-신호등래더v5-파일생성-완료보고서.md)
+- [릴레이 다이오드 시험 결과](docs/261219-1000-릴레이다이오드시험-결과보고서.md)
+- [모터 화면](docs/261222-1917-모터화면M단계-완료보고서.md)
+- [터널 래더 v6과 중속 배선, 현장 시험](docs/261224-1825-E1래더v6과중속배선-완료보고서.md)
+- [대시보드 터널 해석 1차](docs/261225-0840-E2a1대시보드터널해석-완료보고서.md), [2차](docs/261225-0857-E2a2대시보드터널해석-완료보고서.md)
+
+## 폴더
+
+```
+collector.py  xgt_client.py  config.json     PLC 수집
+inverter.py   inverter.json                  인버터 수집
+dashboard.py  dashboard.html                 대시보드
+bridge.py     deploy/                        MQTT 발행, 브로커 설정
+alert.py  backup.py  backup.ps1  auto_start.ps1  pi_service.sh   운영
+test_*.py                                    시험
+docs/                                        플랜·보고서·배선 그림
+data/, logs/                                 수집 결과 (저장소에 넣지 않음)
+```

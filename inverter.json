@@ -1,0 +1,8 @@
+{
+  "port": "/dev/ttyACM0",
+  "baudrate": 9600,
+  "station": 1,
+  "interval_sec": 1.0,
+  "response_timeout_sec": 0.2,
+  "reconnect_sec": 5.0
+}
