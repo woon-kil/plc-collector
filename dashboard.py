@@ -191,6 +191,8 @@ def fan_stage(pw2: int) -> str:
     """PLC가 인버터에 낸 지령. 속도 단자가 없으면 인버터 기본 주파수(Frq 40Hz)로 돈다."""
     if not pw2 & OUT_FX:
         return "stop"
+    if pw2 & OUT_LOW and pw2 & OUT_MID:
+        return "low2"          # 평상 2단(래더 v8): 인버터 다단속 3속 St3 20Hz
     if pw2 & OUT_LOW:
         return "low"
     if pw2 & OUT_MID:

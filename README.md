@@ -10,13 +10,13 @@
 ## 구성
 
 ```
- PLC (LS XBC-DR32H, 래더 v7)
+ PLC (LS XBC-DR32H, 래더 v8)
   │  RS-485 · LS Cnet(XGT 전용 프로토콜) · USB 변환기
   ▼
  라즈베리파이 4 (Ubuntu, systemd)
   ├─ plc-collector  ← 이 저장소: 1초 수집 → 날짜별 CSV → 실시간 대시보드 ──HTTPS──▶ 브라우저(PC·휴대폰)
   │                    ├─ bridge.py ─MQTT─▶ mosquitto ─1884(내부, 읽기 전용)─▶ 구독자
-  │                    └─ opcua_server.py ─OPC UA─4840(내부, 익명 읽기 전용)─▶ 클라이언트
+  │                    └─ opcua_server.py ─OPC UA─4840(내부, 암호화·읽기 전용)─▶ 클라이언트
   └─ plc-remote     ← 별도 저장소: 원격 화면(공개는 보기 전용, 내부+PIN에서 원격 비상·강화) ┘
   ▲
   │  RS-485 · Modbus RTU(읽기 전용) · USB 변환기
@@ -39,7 +39,7 @@
 - 시간 값은 PLC 데이터 레지스터(D00100~D00102)에 있어, 프로그램을 고치지 않고 바꿀 수 있습니다.
 - 정지 버튼, 인버터 고장, PLC 전원 복귀 뒤에는 전환 스위치를 끔(OFF)으로 했다가 되돌려야 팬이 다시 돕니다.
 
-I/O 맵과 래더(v7, 37렁) 설명은 대시보드의 **소개** 탭(`dashboard.html`)에 있습니다. 래더가 바뀌면 소개 탭과 이 README를 함께 고칩니다.
+I/O 맵과 래더(v8, 42렁) 설명은 대시보드의 **소개** 탭(`dashboard.html`)에 있습니다. 래더가 바뀌면 소개 탭과 이 README를 함께 고칩니다.
 
 2026-12-24 18:03 전에는 같은 장비가 보행자 신호등(래더 v5)이었습니다. 그 전 기록은 대시보드 날짜별 기록에 "v5 신호등 시기"로 보입니다.
 
@@ -54,7 +54,7 @@ I/O 맵과 래더(v7, 37렁) 설명은 대시보드의 **소개** 탭(`dashboard
 | 문제 알림 메일: 수집 멈춤, PLC 무응답·에러, 백업, 온도 등. 파이에서 5분마다 확인 | `alert.py` |
 | 이중 백업: 파이는 매시간 USB 메모리로, 노트북은 6시간마다 OneDrive로 | `backup.py`, `backup.ps1` |
 | MQTT 발행: PLC·인버터 상태를 1초마다. 구독하지 않고 PLC에 쓰지 않음 | `bridge.py`, `deploy/` |
-| OPC UA 서버: 같은 상태를 노드로. 익명 읽기 전용이고 쓰기·메서드·노드 추가를 거절함 | `opcua_server.py`, `requirements-opcua.txt` |
+| OPC UA 서버: 같은 상태를 노드로. 등록한 클라이언트의 암호화 접속만 받고, 읽기 전용(쓰기·메서드·노드 추가 거절) | `opcua_server.py`, `requirements-opcua.txt` |
 | 파이 서비스 등록·관리 | `pi_service.sh` |
 
 대시보드가 보여 주는 것:
@@ -101,8 +101,12 @@ OPC UA 서버 설치 (라즈베리파이, 저장소 폴더에서). asyncua는 ap
 sudo apt install python3-venv
 python3 -m venv ~/venvs/plc-opcua
 ~/venvs/plc-opcua/bin/pip install --require-hashes --only-binary :all: -r requirements-opcua.txt
+~/venvs/plc-opcua/bin/python opcua_server.py --make-cert   # 서버 키·인증서를 ~/.config/plc-opcua에 만듦 (sudo 없이)
+# 클라이언트 인증서를 ~/.config/plc-opcua/trusted/에 하나 이상 넣는다 (아래 "OPC UA로 받기")
 sudo ./pi_service.sh install-opcua      # 등록·시작, 4840을 내부 대역에만 엶. 다시 시작은 ./pi_service.sh restart opcua
 ```
+키·인증서가 없거나, 키 권한이 600보다 넓거나, `trusted/`가 비어 있으면 서버는 시작하지 않고 `logs/opcua.log`에 까닭을 남깁니다(서비스가 10초마다 다시 시도). 암호화 없이 몰래 돌지 않게 하려는 것입니다.
+
 되돌리기는 `sudo ./pi_service.sh uninstall-opcua`입니다(서비스와 방화벽 규칙 삭제, 가상환경과 로그는 남김).
 
 - 알림 메일 계정은 저장소 밖의 사용자 설정 파일에 둡니다. 자세한 내용은 `alert.py` 머리말에 있습니다.
@@ -113,7 +117,7 @@ sudo ./pi_service.sh install-opcua      # 등록·시작, 4840을 내부 대역�
 ```
 python -m unittest
 ```
-PLC와 COM 포트 없이 돌아갑니다. 2026-12-26 기준 282개이고 약 110초 걸립니다. 선택 패키지가 없으면 그 시험(OPC UA 서버 7개 등 10개)은 건너뜁니다. OPC UA 서버 시험은 파이에서 `~/venvs/plc-opcua/bin/python -m unittest test_opcua_server`로 돌립니다.
+PLC와 COM 포트 없이 돌아갑니다. 2026-12-26 기준 292개이고 약 120초 걸립니다. 선택 패키지가 없으면 그 시험(OPC UA 서버·인증서 15개 등 18개)은 건너뜁니다. OPC UA 서버 시험은 파이에서 `~/venvs/plc-opcua/bin/python -m unittest test_opcua_server`로 돌립니다.
 
 ## MQTT로 받기
 
@@ -136,7 +140,7 @@ mosquitto_sub -h <파이 주소> -p 1884 -t 'plc-demo/#' -v
 | `scenario` | `"tunnel-v7"`(래더 v7: REMOTE에서도 팬이 돌고 원격 요청을 받음). 2026-12-25 G-3 배포 전에는 `"tunnel-v6"`, 2026-12-24 18:03 전에는 이 키가 없고 신호등(v5) 뜻의 값이 나갔습니다 |
 | `phase` | `normal`(평상), `boost`(환기 강화), `emergency`(비상), `recovery`(복구), `stop`(PLC STOP), `null`(알 수 없음) |
 | `mode` | 강화가 시작된 방법: `timer`(평상 시간이 다 됨), `button`(강화 버튼). 강화가 아니면 `null` |
-| `fan` | PLC가 인버터에 낸 지령: `stop`, `low`(저속 15Hz), `mid`(중속 25Hz), `high`(고속 40Hz) |
+| `fan` | PLC가 인버터에 낸 지령: `stop`, `low`(저속 15Hz), `low2`(평상 2단 20Hz, 래더 v8), `mid`(중속 25Hz), `high`(고속 40Hz) |
 | `switch` | 3단 전환 스위치 자리: `local`(현장), `off`(끔, 팬 정지), `remote`(원격), `unknown`(현장·원격이 함께 켜짐 = 배선 이상). 못 읽으면 `null` |
 | `remoteEmergency` | 지금 비상이 원격 요청으로 걸린 것이면 `true`(PLC M00014), 아니면 `false`. 못 읽으면 `null` |
 | `settings` | PLC 설정 시간(초): `normal`, `boost`, `recovery` |
@@ -151,10 +155,20 @@ mosquitto_sub -h <파이 주소> -p 1884 -t 'plc-demo/#' -v
 
 ## OPC UA로 받기
 
-내부 네트워크에서 OPC UA 클라이언트(UaExpert, asyncua 등)로 접속합니다. 익명으로 읽기만 됩니다.
+내부 네트워크에서 OPC UA 클라이언트(UaExpert, asyncua 등)로 접속합니다. 읽기만 됩니다.
 ```
 opc.tcp://<파이 주소>:4840/plc-demo/          네임스페이스 urn:plc-demo:plc1
+보안 정책 Basic256Sha256, 모드 SignAndEncrypt, 신원 익명      (None과 Sign만 하는 접속은 없음)
 ```
+
+새 클라이언트를 등록하는 순서 (클라이언트마다 한 번):
+1. 클라이언트 프로그램에서 자기 인증서를 만들거나 찾습니다. UaExpert는 처음 실행할 때 만들고, asyncua는 `setup_self_signed_certificate`로 만듭니다. 인증서 안의 앱 URI는 클라이언트가 접속할 때 쓰는 앱 URI와 같아야 합니다(다르면 `BadCertificateUriInvalid`).
+2. 그 **인증서 파일만**(DER 또는 PEM, 개인 키 말고) 파이의 `~/.config/plc-opcua/trusted/`에 복사합니다.
+3. `./pi_service.sh restart opcua` — 신뢰 목록은 서버가 시작할 때만 읽습니다.
+4. 클라이언트에서도 서버 인증서(`~/.config/plc-opcua/server_cert.der`)를 신뢰합니다. UaExpert는 첫 접속 때 묻습니다.
+5. 접속해 값을 읽어 봅니다. 등록하지 않은 인증서는 `BadCertificateUntrusted`로 거절됩니다.
+
+등록을 빼려면 `trusted/`에서 그 파일을 옮기고 다시 시작합니다. 서버 인증서는 1년짜리이고, 만료 30일 전부터 시작할 때 로그에 WARNING이 남습니다. 새로 만들 때는 `server_cert.der`를 다른 이름으로 옮겨 두고 `--make-cert`를 다시 실행한 뒤 다시 시작합니다(키는 그대로). 클라이언트는 새 서버 인증서를 다시 신뢰해야 합니다.
 
 ```
 Objects
@@ -178,14 +192,17 @@ Objects
 - 공개 주소 방문자와 운영자의 화면이 다릅니다. 복구 명령 같은 운영 정보는 운영자에게만 보입니다.
 - 제어는 별도 서비스(plc-remote)로 나누었습니다.
 - MQTT 발행은 1883(파이 안 전용)으로만 하고, 내부 구독용 1884는 읽기 전용 권한 파일(ACL)로 발행을 막습니다. 방화벽은 내부 대역만 허용하고, 공유기 포트포워딩은 하지 않습니다.
-- OPC UA 서버(asyncua 2.2.0)는 기본값이 읽기 전용이 아니어서(익명도 쓰기·메서드 호출이 되고, 사용자 이름 admin이면 비밀번호 없이 관리자) 다섯 가지를 잠갔습니다: 원격 관리자 끔, 익명만 받는 사용자 관리, 읽기·찾아보기·구독만 허용하는 권한 규칙, 익명 신원만, 쓰기 가능한 노드 없음. 쓰기·메서드 호출·노드 추가·admin 접속이 거절되는지 시험으로 확인합니다. 방화벽과 서비스 설정(IPAddressAllow) 둘 다 내부 대역만 받습니다.
+- OPC UA 서버(asyncua 2.2.0)는 기본값이 읽기 전용이 아니어서(익명도 쓰기·메서드 호출이 되고, 사용자 이름 admin이면 비밀번호 없이 관리자) 다섯 가지를 잠갔습니다: 원격 관리자 끔, 사용자 관리(아래), 읽기·찾아보기·구독만 허용하는 권한 규칙, 익명 신원만, 쓰기 가능한 노드 없음. 쓰기·메서드 호출·노드 추가·admin 접속이 거절되는지 시험으로 확인합니다. 방화벽과 서비스 설정(IPAddressAllow) 둘 다 내부 대역만 받습니다.
+- OPC UA는 Basic256Sha256 서명·암호화(SignAndEncrypt)만 열고, `trusted/`에 등록한 클라이언트 인증서만 받습니다(시간·앱 URI·키 용도도 확인). 서버 키는 저장소 밖(`~/.config/plc-opcua`, 권한 600)에 두고 커밋하지 않습니다(`.gitignore`에 `*.pem`, `*.der`).
+- 사용자 관리는 2026-12-26(D-4)에 바꿨습니다. asyncua는 보안 정책에서 None을 빼도 엔드포인트 찾기용 None 채널에서 세션을 만드는 것을 막지 않습니다. 그래서 세션을 활성화할 때 **보안 채널의 클라이언트 인증서가 없으면 거절**합니다. 이름·비밀번호가 붙은 접속도 거절하고, 나머지는 익명 역할만 줍니다. 클라이언트 프로그램의 검사를 건너뛰고 None 채널로 직접 세션을 만들어도 활성화와 읽기가 거절되는지 시험으로 확인합니다.
+- 거절된 접속(신뢰 안 된 인증서, 쓰기, 활성화 안 된 세션)은 asyncua가 `~/plc-collector/logs/opcua.log`에 ERROR와 Traceback으로 남깁니다. 같은 줄이 `journalctl -u plc-opcua` 출력에도 글자로 나오지만, 표준 출력으로 들어가 journal 우선순위는 info라서 `journalctl -p err`로 거르면 보이지 않습니다. 누가 접속을 시도했는지 남기려고 숨기지 않습니다. 서버 이상은 우리 로거 `opcua`의 ERROR로 판단합니다.
 
 ## 지금 한계 (2026-12-26 기준)
 
 - 원격 쓰기는 원격 비상과 원격 환기 강화 두 가지뿐이고, 내부 네트워크 + PIN 로그인 + 전환 스위치 원격(REMOTE)일 때만 됩니다. 복구와 정지는 원격으로 하지 않습니다(안전 쪽).
 - USB 수신 오류는 좋아졌지만 아직 관찰 중입니다. 신호등 시기에는 약 400바퀴(약 4시간 40분)에 1번 났습니다. 12/24 원격 제어 쪽 USB 연장선을 바꾸고 램프 릴레이를 뺀 뒤로는, 12/25 12:20까지 PLC가 답한 약 23시간 동안 수신 멈춤과 커널 USB 오류가 0번입니다(그 사이 무응답 3번은 배선 작업으로 PLC 전원을 끈 때). 다시 나도 30초 뒤 포트를 다시 열어 스스로 복구합니다.
 - MQTT는 내부 네트워크에서만, 계정 없이 읽기 전용으로 열려 있습니다. 밖으로 공개하려면 계정과 TLS가 먼저 필요합니다 (예정).
-- OPC UA는 내부 시연용이라 보안 정책 None(암호화 없음)과 익명 접속입니다. 내부 네트워크 안에서는 엿보거나 값을 속일 수 있습니다(쓰기는 막혀 있음). 운영이라면 인증서로 서명·암호화(Basic256Sha256)해야 합니다 (선택 과제).
+- OPC UA 인증서는 자체 서명이고, 신뢰 목록은 파일을 손으로 넣고 서비스를 다시 시작해야 바뀝니다. 폐기 목록(CRL)은 쓰지 않으므로 등록을 빼려면 파일을 옮깁니다. 서버 인증서는 1년마다 새로 만들어야 합니다.
 - 화면에서 속도를 바꾸는 기능은 **아직 없습니다** (예정).
 
 ## 문제 해결 기록

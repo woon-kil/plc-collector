@@ -99,10 +99,13 @@ class PhaseTest(unittest.TestCase):
         self.assertEqual((t.state(at(1))["phase"], [p for *_, p in t.segments]), (None, ["none"]))
 
     def test_fan_stage(self):
-        for pw2, stage in ((0x40, "stop"), (0x40 | FX | LOW, "low"), (0x40 | FX | MID, "mid"), (0x20 | FX, "high")):
+        for pw2, stage in ((0x40, "stop"), (0x40 | FX | LOW, "low"), (0x40 | FX | MID, "mid"), (0x20 | FX, "high"),
+                           (0x40 | FX | LOW | MID, "low2")):   # H 단계 래더 v8: 평상 2단은 P6+P7(인버터 3속 St3)
             with self.subTest(stage=stage):
                 self.assertEqual(d.fan_stage(pw2), stage)
         self.assertEqual(feed(row(0, pw2=0x40 | FX | LOW)).state(at(0))["fan"], "low")
+        self.assertEqual(feed(row(0, pw2=0x40 | FX | LOW | MID)).state(at(0))["fan"], "low2")
+        self.assertEqual(d.fan_stage(0x40 | LOW | MID), "stop")             # 운전 신호가 없으면 단자와 상관없이 정지
 
     def test_rows_before_v6_only_count_collection(self):
         """v6 앞(v5 신호등) 행은 수집 통계에만 넣는다. 12/24 18:03:16.958 행은 RUN이지만 v5 값이었다."""
@@ -1223,7 +1226,7 @@ class PhoneTest(unittest.TestCase):
                   "전환 스위치가 끔(OFF)이라 팬이 멈춰 평상 시간이 흐르지 않습니다",
                   "정지 버튼·팬 이상이면 전환 스위치를 끔으로 했다가 되돌리세요",
                   "공개 주소에서는 보기 전용입니다", "P00000 전환 스위치 원격", "M00014 원격으로 걸린 비상",
-                  "M0000E 원격 비상 요청"):
+                  "M0000E 원격 비상 요청", "M0001B 평상 2단 기억"):
             self.assertIn(s, html)
         self.assertNotIn("허가 꺼짐", html)
 
@@ -1242,23 +1245,28 @@ class PhoneTest(unittest.TestCase):
         self.assertIn('<div id="conn" role="status" hidden>', body)   # 첫 화면(소개)에서는 연결 표시를 숨김
         self.assertIn("<svg class=\"arch\"", body)
         about = body[body.index('id="tabAbout"'):body.index('id="tabCollector"')]
-        for word in ("P00025", "래더 (v7, 37렁)", "P00005", "P00028", "P0002A", "M0000C", "T0008", "CH343G", "MQTT",
+        for word in ("P00025", "래더 (v8, 42렁)", "P00005", "P00028", "P0002A", "M0000C", "T0008", "CH343G", "MQTT",
                      "전원을 켜면 늘 비상으로 시작", "공개 주소에서 늘 보기 전용",
                      "P00000", "M0000E", "M00013", "M00014", "M00018", "전환 스위치", "입력 8 · 출력 5",
                      "출처: PIARC 도로터널 매뉴얼"):          # 터널 지식 문장은 출처와 함께(E-3)
             self.assertIn(word, about)
+        for word in ("평상 1단", "평상 2단", "15Hz", "20Hz", "25Hz", "40Hz", "St3", "M0001B", "M0001D",   # H: 래더 v8 평상 단계
+                     "다음 평상부터 적용", "버튼이 비활성", "RUN할 때도 비상으로 시작", "P0002A</td><td>중속"):
+            self.assertIn(word, about)
+        self.assertNotIn("저속과 중속 출력은", about)        # v8부터 평상 2단에서 P6·P7을 함께 켬
         self.assertNotIn("변환기 교체 중", about)          # 12/17부터 인버터 감시가 동작함
-        for word in ("v4", "v5", "v6", "30렁", "31렁", "보행자", "적색", "청색",   # 실제 PLC는 v7(12/25 16:25부터)
+        for word in ("v4", "v5", "v6", "v7", "30렁", "31렁", "37렁", "보행자", "적색", "청색",   # 실제 PLC는 v7(12/25 16:25부터)
                      "허가", "로그인 기능이 생길 때까지", "로그인 전까지",           # G-3b: 3단 전환 스위치, G-2 로그인
                      "대피 중에 바꾸면 위험"):          # 원문을 확인하지 못한 주장(E-3 보고서)
             self.assertNotIn(word, about)
         self.assertNotIn("cloudflare", about.lower())      # 공개 방식은 소개하지 않음
-        for word in ("OPC UA 출력", "익명 읽기 전용", "보안 정책 None", "OPC UA(asyncua)"):   # D-3: 두 번째 표준 출구
+        for word in ("OPC UA 출력", "읽기 전용", "서명·암호화", "등록한 클라이언트", "OPC UA(asyncua)"):   # D-3, D-4
             self.assertIn(word, about)
+        self.assertNotIn("보안 정책 None", about)          # D-4부터 암호화 접속만 받음
         self.assertNotIn("4840", about)                    # 내부 전용 포트는 공개 화면에 쓰지 않음(MQTT 1884와 같음)
         self.assertNotIn("1884", about)
-        rungs = about[about.index("래더 (v7"):]
-        for n in range(7, 38):
+        rungs = about[about.index("래더 (v8"):]
+        for n in range(7, 43):
             self.assertEqual(rungs.count(f"<tr><td>{n}</td>"), 1, n)
         self.assertLess(about.index("<h2>시나리오"), about.index("<h2>구성도"))   # 처음 온 사람은 무엇을 하는지부터
         # 데모 영상: 자동 재생 없이 끼워 넣고, 소개 탭을 처음 열 때만 불러온다. 막힌 곳을 위해 새 탭 링크도 둔다

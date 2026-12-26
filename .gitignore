@@ -4,3 +4,6 @@ __pycache__/
 *.pyc
 .lh/
 site.json
+# OPC UA 키·인증서(저장소 밖 ~/.config/plc-opcua에 둔다. 실수로 복사한 것도 막는다)
+*.pem
+*.der
