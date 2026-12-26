@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import gzip
 import hmac
 import html
 import ipaddress
@@ -28,7 +29,7 @@ from datetime import date, datetime, timedelta
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlsplit
 
 from inverter import TRIP_BITS, state_name, trip_names    # 이름 풀이만 쓴다. 포트는 열지 않는다
 from site_config import load_site
@@ -960,6 +961,95 @@ def build_cards(st: dict, info: dict, now: datetime, public: bool = False) -> li
     return [plc_card, collect, backup, device]
 
 
+# 장비가 꺼져 있을 때 화면에서 다시 보여 줄 지난 운전 구간. 공개 화면이라 날짜·시각 입력은 받지 않고,
+# 클라이언트는 이 목록의 번호(0부터)만 보낸다(N-2 플랜, 리더 결정 12/26)
+REPLAY_CLIPS = (
+    {"label": "12/26 16:07 현장 시험 (평상 1·2단, 원격)", "day": "20261226",
+     "start": "16:07:30", "end": "16:24:00", "ladder": "v8"},
+    {"label": "12/24 18:03 첫 v6 시험 (비상·강화·정지 버튼)", "day": "20261224",
+     "start": "18:03:17", "end": "18:17:30", "ladder": "v6"},
+)
+REPLAY_CLIP_PARAM = re.compile(r"\d{1,2}")
+
+
+def replay_paths(data_dir: Path, clip: dict) -> tuple[Path, Path]:
+    return data_dir / f"plc_{clip['day']}.csv", data_dir / f"inv_{clip['day']}.csv"
+
+
+def read_clip_rows(path: Path, clip: dict) -> list[dict]:
+    """날짜별 CSV에서 구간(시작~끝, 초까지) 안의 행만 읽는다. 헤더와 칸 수가 다른 행은 건너뛴다."""
+    rows = []
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        reader = csv.reader(f)
+        header = next(reader, None)
+        for cells in reader:
+            if not header or len(cells) != len(header):
+                continue
+            if clip["start"] <= cells[0][11:19] <= clip["end"]:
+                rows.append(dict(zip(header, cells)))
+    return rows
+
+
+def replay_frames(data_dir: Path, clip: dict) -> list[dict]:
+    """지난 CSV를 실시간과 같은 계산(Tracker, MotorTracker)에 차례로 넣어 PLC 행마다 화면 상태 하나를 만든다."""
+    plc_path, inv_path = replay_paths(data_dir, clip)
+    plc_rows, inv_rows = read_clip_rows(plc_path, clip), read_clip_rows(inv_path, clip)
+    plc, motor = Tracker(), MotorTracker()
+    frames, next_inv = [], 0
+    for row in plc_rows:
+        plc.feed(row)
+        while next_inv < len(inv_rows) and inv_rows[next_inv]["timestamp"] <= row["timestamp"]:
+            motor.feed(inv_rows[next_inv])
+            next_inv += 1
+        try:
+            ts = datetime.fromisoformat(row["timestamp"])
+        except ValueError:
+            continue
+        frame = plc.state(ts)
+        frame["motor"] = motor.state(ts)
+        both_live = frame["conn"] == "ok" and frame["motor"]["conn"] == "ok"
+        frame["fanCheck"] = fan_check(plc.commands, motor.inputs) if both_live else None
+        frames.append(frame)
+    return frames
+
+
+class ReplayCache:
+    """구간마다 처음 요청 때 한 번 계산해 gzip 바이트로 둔다(구간당 약 50KB, 목록 길이만큼만).
+
+    구간마다 잠금을 따로 둔다. 실시간 화면의 Dashboard.lock은 잡지 않으므로 계산하는 몇 초 동안에도
+    /api/state는 기다리지 않고, 같은 구간을 동시에 처음 요청하면 한 번만 계산한다.
+    """
+
+    def __init__(self, data_dir: Path, clips=REPLAY_CLIPS, build=replay_frames):
+        self.data_dir, self.clips, self.build = data_dir, clips, build
+        self.locks = [threading.Lock() for _ in clips]
+        self.gz = [None] * len(clips)
+
+    def available(self) -> list[dict]:
+        """CSV가 둘 다 있는 구간만 화면 목록에 낸다(데이터가 없는 공개본·개발 폴더에서는 빈 목록)."""
+        return [{"clip": n, "label": c["label"], "ladder": c["ladder"]}
+                for n, c in enumerate(self.clips) if all(p.exists() for p in replay_paths(self.data_dir, c))]
+
+    def get(self, n: int) -> bytes | None:
+        """gzip으로 줄인 프레임 목록 JSON. 번호가 범위 밖이거나 파일·행이 없으면 None."""
+        if not 0 <= n < len(self.clips):
+            return None
+        with self.locks[n]:
+            if self.gz[n] is None:
+                self.gz[n] = self._compute(self.clips[n])
+            return self.gz[n] or None
+
+    def _compute(self, clip: dict) -> bytes:
+        try:
+            frames = self.build(self.data_dir, clip)
+        except OSError:
+            return b""                        # 파일이 없거나 잠김 → 빈 값으로 기억(다음 재시작 때 다시 봄)
+        if not frames:
+            return b""
+        body = json.dumps({**clip, "frames": frames}, ensure_ascii=False).encode()
+        return gzip.compress(body, 6)
+
+
 class Dashboard:
     def __init__(self, data_dir: Path, logs_dir: Path | None = None):
         self.lock = threading.Lock()
@@ -970,6 +1060,7 @@ class Dashboard:
         logs_dir = logs_dir or data_dir.parent / "logs"
         self.system = SystemStatus(data_dir, logs_dir)
         self.days = DayHistory(data_dir, logs_dir / "day_stats.json")
+        self.replays = ReplayCache(data_dir)
 
     def state(self, viewer: str = "operator") -> dict:
         """viewer: public(공개 주소 방문자) 또는 operator(내부·이 PC). 복구 명령은 운영자에게만 보낸다."""
@@ -984,6 +1075,7 @@ class Dashboard:
             st["fanCheck"] = fan_check(self.tracker.commands, self.motor.inputs) if both_live else None
             st["onPi"] = self.system.on_pi
             st["viewer"] = viewer
+            st["replays"] = self.replays.available()
             if viewer == "operator":
                 st["cmd"] = CMD_PI if self.system.on_pi else f"cd {BASE_DIR}; python collector.py"
             return st
@@ -1134,7 +1226,22 @@ def make_server(port: int, data_dir: Path, access: PhoneAccess | None = None, ho
                     return self._send(401, "text/plain; charset=utf-8", b"unauthorized")
                 return self._send(200, "application/json; charset=utf-8",
                                   json.dumps(dash.history(), ensure_ascii=False).encode())
+            if urlsplit(self.path).path == "/api/replay":
+                if not allowed:
+                    return self._send(401, "text/plain; charset=utf-8", b"unauthorized")
+                return self._send_replay()
             self._send(404, "text/plain; charset=utf-8", b"not found")
+
+        def _send_replay(self):
+            """지난 운전 구간 하나의 프레임 목록. 입력은 목록 번호(clip=0부터) 하나뿐이다."""
+            param = parse_qs(urlsplit(self.path).query).get("clip", [""])[0]
+            body = dash.replays.get(int(param)) if REPLAY_CLIP_PARAM.fullmatch(param) else None
+            if body is None:
+                return self._send(404, "text/plain; charset=utf-8", b"not found")
+            if "gzip" in self.headers.get("Accept-Encoding", ""):
+                return self._send(200, "application/json; charset=utf-8", body,
+                                  {"Content-Encoding": "gzip", "Vary": "Accept-Encoding"})
+            self._send(200, "application/json; charset=utf-8", gzip.decompress(body), {"Vary": "Accept-Encoding"})
 
         def do_POST(self):
             body = self._read_body()

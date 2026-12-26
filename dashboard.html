@@ -16,7 +16,13 @@ h1{font-size:22px;margin:0}h2{font-size:16px;margin:0 0 12px}
 .muted{color:var(--ink2);font-size:14px}
 #conn{display:flex;align-items:center;gap:8px}
 #conn i{width:10px;height:10px;border-radius:50%;background:var(--ink2)}
-#conn.ok i{background:var(--good)}#conn.bad i{background:var(--bad)}
+#conn.ok i{background:var(--good)}#conn.bad i{background:var(--bad)}#conn.replay i{background:var(--rec)}
+#replayBar{border:2px solid var(--rec);border-radius:8px;background:var(--card);padding:12px 16px;display:grid;gap:6px}
+#replayBar .rtop{font-weight:700}
+#replayTime{font-size:32px;font-weight:700;font-variant-numeric:tabular-nums;margin-right:8px}
+#replayProg{width:100%;accent-color:var(--rec)}
+#replayBar button,#replayPick button{font:inherit;padding:4px 12px;margin-right:6px;cursor:pointer}
+#replayPick{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 #alert{border:1px solid var(--bad);border-left-width:6px;border-radius:8px;background:var(--card);padding:12px 16px}
 #alert.warn{border-color:var(--warn)}
 #alert.info{border-color:var(--ink2)}
@@ -147,7 +153,7 @@ th{color:var(--ink2);font-weight:400;font-size:14px}th:last-child,td:last-child{
   </div>
   <div id="tabRemote" class="panel" role="tabpanel" aria-labelledby="tab-remote" hidden>
     <iframe id="remoteFrame" title="원격 제어" data-src="__REMOTE_URL__/"></iframe>
-    <div class="muted">공개 주소에서는 보기 전용입니다. 원격 비상·환기 강화 조작은 현장 관리자가 내부 네트워크에서만 합니다. 화면이 보이지 않으면 <a href="__REMOTE_URL__/" target="_blank" rel="noopener">새 창으로 열기</a></div>
+    <div class="muted">공개 주소에서는 보기 전용입니다. 원격 비상·환기 강화·평상 단계 선택은 현장 관리자가 내부 네트워크에서만 합니다. 화면이 보이지 않으면 <a href="__REMOTE_URL__/" target="_blank" rel="noopener">새 창으로 열기</a></div>
   </div>
   <div id="tabAbout" class="panel about" role="tabpanel" aria-labelledby="tab-about">
     <section class="card">
@@ -339,8 +345,16 @@ th{color:var(--ink2);font-weight:400;font-size:14px}th:last-child,td:last-child{
     </section>
   </div>
   <div id="tabCollector" class="panel" role="tabpanel" aria-labelledby="tab-collector" hidden>
+  <div id="replayBar" role="region" aria-label="기록 재생" hidden>
+    <div class="rtop">기록 재생 · <span id="replayName"></span> · 지금 장비 상태가 아님</div>
+    <div><span id="replayTime">--:--:--</span><span id="replayInfo" class="muted"></span></div>
+    <progress id="replayProg" max="1" value="0" aria-label="재생 위치"></progress>
+    <div><button type="button" id="replayPause">멈춤</button><button type="button" id="replayRestart">처음부터</button><button type="button" id="replaySpeed">1배로</button><button type="button" id="replayEnd">끝내기</button></div>
+  </div>
+  <div id="replayNote" class="muted" role="status" hidden></div>
   <div id="intro" class="muted" hidden>실제 PLC로 만든 터널 진입 신호와 환기팬을 1초마다 읽어 보여 주는 화면입니다. 자세한 설명은 <b>소개</b> 탭에 있습니다.</div>
   <div id="alert" role="alert" hidden><strong></strong><span></span><code hidden></code><small hidden></small></div>
+  <div id="replayPick" hidden><span class="muted">지난 운전 기록 재생 (장비가 꺼져 있을 때만):</span></div>
   <div id="status" class="status" aria-label="장치 상태"></div>
   <section id="lastRun" class="card" hidden>
     <h2>마지막으로 동작한 날</h2>
@@ -359,7 +373,7 @@ th{color:var(--ink2);font-weight:400;font-size:14px}th:last-child,td:last-child{
       <div id="switchLine" class="muted">전환 스위치: -</div>
     </section>
     <section class="card">
-      <h2>오늘 통계</h2>
+      <h2 id="statsTitle">오늘 통계</h2>
       <dl>
         <div><dt>비상</dt><dd id="emergency">-</dd></div>
         <div><dt>비상 지속 합계</dt><dd id="emergencySec">-</dd></div>
@@ -437,8 +451,8 @@ const NAME = {normal: "평상", boost: "환기 강화", emergency: "비상", rec
 const PHASES = ["normal", "boost", "emergency", "recovery"];
 const NEXT = {normal: "다음: 환기 강화", boost: "다음: 평상", emergency: "복구 버튼을 누를 때까지 유지", recovery: "다음: 평상"};
 // PLC가 낸 속도 지령. Hz는 인버터 설정값이라 "설정"으로만 적는다(실제 값은 아래 주파수)
-const FAN = {stop: "정지", low: "저속 (P29 · 설정 St1 15Hz)", low2: "평상 2단 (P29+P2A · 설정 St3 20Hz)", mid: "중속 (P2A · 설정 St2 25Hz)", high: "고속 (속도 단자 없음 · 설정 Frq 40Hz)"};
-const FAN_SHORT = {stop: "팬 정지", low: "팬 저속", low2: "팬 평상 2단", mid: "팬 중속", high: "팬 고속"};
+const FAN = {stop: "정지", low: "저속 (P29 · 설정 St1 15Hz)", low2: "저속+중속 (P29+P2A · 설정 St3 20Hz)", mid: "중속 (P2A · 설정 St2 25Hz)", high: "고속 (속도 단자 없음 · 설정 Frq 40Hz)"};
+const FAN_SHORT = {stop: "팬 정지", low: "팬 저속", low2: "팬 저속+중속", mid: "팬 중속", high: "팬 고속"};
 const TERMS = bits => ["P1", "P6", "P7"].filter((_, i) => bits & [1, 32, 64][i]).join("·") || "없음";
 const HOUR_STATE = [["blue", "진입 가능"], ["red", "진입 금지"], ["down", "PLC 무응답·정지"], ["none", "데이터 없음"]];
 const LEVEL = {good: "정상", warn: "주의", bad: "이상", none: "알 수 없음"};
@@ -452,7 +466,8 @@ const hms = ms => new Date(ms).toTimeString().slice(0, 8);
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
 const dur = sec => { const n = Math.round(sec); return n < 60 ? `${n}초` : `${Math.floor(n / 60)}분 ${n % 60}초`; };
 const num = (id, value, unit) => $(id).replaceChildren(value == null ? "-" : String(value), ...(value == null ? [] : [el("small", unit)]));
-let cur = null, skew = 0;
+let cur = null, skew = 0;                          // 화면에 그리는 상태(실시간 또는 기록 재생 프레임)
+let live = null, liveSkew = 0;                     // 서버에서 받은 실시간 상태(재생 중에도 계속 받는다)
 
 // level: 없음(빨강), "warn"(노랑), "info"(회색). note는 작은 글씨 한 줄
 function alertBox(title, text, cmd, level, note) {
@@ -518,14 +533,19 @@ function renderCards(cards) {
 }
 
 function render(s) {
-  renderCards(s.cards);
+  $("status").hidden = !!replay;                    // 장치 상태 카드는 지금 상태라 기록 재생과 섞지 않는다
+  if (!replay) renderCards(s.cards);
   if (s.onPi != null) onPi = s.onPi;
   if (s.viewer) viewer = s.viewer;                  // 서버가 끊긴 응답에는 없으므로 마지막 값을 유지
   const pub = viewer === "public", off = OFF.includes(s.conn);
-  const equipmentOffView = pub && off;              // 방문자에게 장비 꺼짐 화면을 보이는가
+  const equipmentOffView = pub && off && !replay;   // 방문자에게 장비 꺼짐 화면을 보이는가
   const op = (title, text) => alertBox(title, pub ? "" : text);     // 방문자에게는 제목만(운영자 지시문 숨김)
   $("intro").hidden = !pub;
-  if (equipmentOffView) {
+  $("statsTitle").textContent = replay ? "이 기록 구간 통계" : "오늘 통계";
+  if (replay) {
+    $("conn").className = "replay";
+    $("conn").lastElementChild.textContent = "기록 재생";
+  } else if (equipmentOffView) {
     $("conn").className = "off";
     $("conn").lastElementChild.textContent = s.conn === "server" ? "연결 끊김" : "장비 꺼짐";
   } else {
@@ -533,7 +553,8 @@ function render(s) {
     $("conn").lastElementChild.textContent = CONN_LABEL[s.conn] + (s.last ? " · 마지막 수신 " + hms(s.last) : "");
   }
   showLastRun(equipmentOffView);
-  if (equipmentOffView) offNotice(s);
+  if (replay && off) alertBox("이 시각에는 PLC 응답이 없었습니다(기록).", "", null, "info");
+  else if (equipmentOffView) offNotice(s);
   else if (s.conn === "server") alertBox("대시보드 서버와 연결이 끊겼습니다.", "dashboard.py가 실행 중인지 확인하세요.");
   else if (s.conn === "plc_fail") alertBox("PLC에서 신호 값을 읽지 못하고 있습니다.", "PLC 전원과 RS-485 배선을 확인하세요.");
   else if (s.conn !== "ok") alertBox("수집기가 멈춰 있습니다.", onPi
@@ -648,10 +669,17 @@ function stallReason(s) {     // 래더 v8: 스위치 끔이면 팬이 서고, �
                             : "팬이 멈춰 평상 시간이 흐르지 않습니다(정지 버튼·팬 이상이면 전환 스위치를 끔으로 했다가 되돌리세요)";
 }
 
+function switchText(s) {     // v6 기록(12/24)의 P00005는 전환 스위치가 아니라 운전 허가 스위치였다
+  const known = s && s.conn === "ok";
+  if (replay && replay.ladder === "v6") return "운전 허가 스위치: " + (known && ({local: "켬", off: "끔"})[s.switch] || "-");
+  return "전환 스위치: " + (known && SWITCH[s.switch] || "-");
+}
+
 function tick() {            // 남은 시간은 0.1초마다 화면에서 계산
-  const s = cur, live = s && s.conn === "ok" && !s.fault && PHASES.includes(s.phase);
+  if (replay) stepReplay();
+  const s = cur, running = s && s.conn === "ok" && !s.fault && PHASES.includes(s.phase);
   let red = false;
-  if (live) {
+  if (running) {
     const age = Math.max(0, (Date.now() - skew - s.valueAt) / 1000);
     const t = s.settings;
     red = s.phase === "emergency" || s.phase === "recovery";
@@ -667,11 +695,11 @@ function tick() {            // 남은 시간은 0.1초마다 화면에서 계�
   } else {
     $("phase").textContent = s && s.phase === "stop" ? (s.plc === "ERROR" ? "PLC 오류" : "PLC 정지") : s && s.fault ? "동작 확인 필요" : "상태 알 수 없음"; $("left").textContent = "-"; $("note").textContent = ""; $("setting").textContent = "-";
   }
-  $("switchLine").textContent = "전환 스위치: " + (s && s.conn === "ok" && SWITCH[s.switch] || "-");
-  for (const p of PHASES) document.querySelector(".mode ." + p).classList.toggle("on", live && s.phase === p);
-  $("modeNote").textContent = live && s.phase === "boost" && s.mode ? ({button: "강화 버튼으로 시작", timer: "평상 시간이 다 돼 시작"})[s.mode] : "";
-  document.querySelector(".lamp.red").classList.toggle("on", live && red);
-  document.querySelector(".lamp.blue").classList.toggle("on", live && !red);
+  $("switchLine").textContent = switchText(s);
+  for (const p of PHASES) document.querySelector(".mode ." + p).classList.toggle("on", running && s.phase === p);
+  $("modeNote").textContent = running && s.phase === "boost" && s.mode ? ({button: "강화 버튼으로 시작", timer: "평상 시간이 다 돼 시작"})[s.mode] : "";
+  document.querySelector(".lamp.red").classList.toggle("on", running && red);
+  document.querySelector(".lamp.blue").classList.toggle("on", running && !red);
 }
 
 // 원본 값 설명: 래더 v8 생성기(build8.py)와 G-1·H-1 구현보고서로 의미가 확인된 것만
@@ -720,14 +748,109 @@ function renderRaw(s) {
 }
 
 async function poll() {
+  const prev = live;
   try {
     const r = await fetch("/api/state", {signal: AbortSignal.timeout(4000)});
     if (!r.ok) throw new Error(r.status);
-    cur = await r.json(); skew = Date.now() - cur.now;
-  } catch { cur = {conn: "server", last: cur && cur.last, valueAt: cur && cur.valueAt}; }
-  render(cur); tick(); renderRaw(cur);
+    live = await r.json(); liveSkew = Date.now() - live.now;
+  } catch { live = {conn: "server", last: prev && prev.last, valueAt: prev && prev.valueAt}; }
+  if (replay && !OFF.includes(live.conn)) endReplay("장비가 켜져 실시간으로 돌아왔습니다.");
+  renderReplayPick(live);
+  if (!replay) showLive();
   setTimeout(poll, 1000);
 }
+
+function showLive() {
+  cur = live; skew = liveSkew;
+  render(cur); tick(); renderRaw(cur);
+}
+
+// 기록 재생(N-2): 장비가 꺼져 있을 때 지난 운전 구간의 프레임을 한 번에 받아 화면에서 재생한다.
+// 프레임은 /api/state와 같은 모양이라 render()에 그대로 넣는다. 재생 시계 vt(기록 시각)로 프레임을 고르고,
+// skew = 지금 − vt로 두어 tick()의 남은 시간이 재생 속도대로 줄게 한다
+const REPLAY_FAST = 10;
+let replay = null, replayPickKey = "";
+
+function renderReplayPick(s) {
+  const list = s.replays || [], box = $("replayPick");
+  box.hidden = !!replay || !OFF.includes(s.conn) || s.conn === "server" || !list.length;
+  const key = JSON.stringify(list);
+  if (key === replayPickKey) return;
+  replayPickKey = key;
+  box.replaceChildren(box.firstElementChild, ...list.map(c => {
+    const b = el("button", "▶ " + c.label);
+    b.type = "button";
+    b.addEventListener("click", () => startReplay(c.clip, b));
+    return b;
+  }));
+}
+
+async function startReplay(clip, button) {
+  const label = button.textContent;
+  button.disabled = true; button.textContent = "불러오는 중…";
+  try {
+    const r = await fetch("/api/replay?clip=" + clip, {signal: AbortSignal.timeout(15000)});
+    if (!r.ok) throw new Error(r.status);
+    const body = await r.json();
+    if (!body.frames.length || !OFF.includes(live.conn)) return;      // 받는 사이 장비가 켜졌으면 시작하지 않는다
+    replay = {name: body.label, ladder: body.ladder, frames: body.frames, i: -1,
+              speed: REPLAY_FAST, playing: true, baseReal: Date.now(), baseVt: body.frames[0].now};
+    $("replayName").textContent = body.label + (body.ladder === "v6" ? " · 래더 v6 시기" : "");
+    $("replayBar").hidden = false; $("replayNote").hidden = true; $("replayPick").hidden = true;
+    tick();
+  } catch {
+    $("replayNote").textContent = "기록을 불러오지 못했습니다. 잠시 뒤 다시 눌러 주세요.";
+    $("replayNote").hidden = false;
+  } finally {
+    button.disabled = false; button.textContent = label;
+  }
+}
+
+function replayClock(r) {
+  return r.playing ? r.baseVt + (Date.now() - r.baseReal) * r.speed : r.baseVt;
+}
+
+function setReplayClock(r, vt, playing) {
+  r.baseVt = vt; r.baseReal = Date.now(); r.playing = playing;
+}
+
+function stepReplay() {
+  const r = replay, frames = r.frames, first = frames[0].now, last = frames[frames.length - 1].now;
+  const vt = Math.min(replayClock(r), last);
+  if (r.playing && vt >= last) setReplayClock(r, last, false);     // 끝에서 멈춘다
+  let i = r.i >= 0 && frames[r.i].now <= vt ? r.i : 0;
+  while (i + 1 < frames.length && frames[i + 1].now <= vt) i++;
+  skew = Date.now() - vt;
+  if (i !== r.i) { r.i = i; cur = frames[i]; render(cur); renderRaw(cur); }
+
+  const ended = vt >= last;
+  $("replayTime").textContent = hms(frames[i].now);
+  $("replayProg").value = last > first ? (vt - first) / (last - first) : 1;
+  $("replayInfo").textContent = ended ? "끝" : `${r.speed}배속 · ${r.playing ? "남은 " + dur((last - vt) / 1000 / r.speed) : "멈춤"}`;
+  $("replayPause").textContent = r.playing ? "멈춤" : "계속";
+  $("replayPause").disabled = ended;
+  $("replaySpeed").textContent = r.speed === REPLAY_FAST ? "1배로" : REPLAY_FAST + "배로";
+}
+
+function endReplay(note) {
+  replay = null;
+  $("replayBar").hidden = true;
+  $("replayNote").textContent = note || "";
+  $("replayNote").hidden = !note;
+  if (note) setTimeout(() => { if (!replay) $("replayNote").hidden = true; }, 5000);
+  if (live) showLive();
+}
+
+$("replayPause").addEventListener("click", () => { const r = replay; if (r) setReplayClock(r, replayClock(r), !r.playing); tick(); });
+$("replayRestart").addEventListener("click", () => { const r = replay; if (r) { r.i = -1; setReplayClock(r, r.frames[0].now, true); } tick(); });
+$("replaySpeed").addEventListener("click", () => {
+  const r = replay;
+  if (!r) return;
+  setReplayClock(r, replayClock(r), r.playing);       // 지금 기록 시각에서 이어 간다
+  r.speed = r.speed === REPLAY_FAST ? 1 : REPLAY_FAST;
+  tick();
+});
+$("replayEnd").addEventListener("click", () => endReplay(""));
 
 let days = [], selDay = null;
 function dayStateCells(d) {         // 비상·비상 지속·환기 강화 칸. v5 신호등 시기와 옛 저장값은 비운다

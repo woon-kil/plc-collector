@@ -1,4 +1,5 @@
 """dashboard.py 단위 테스트 (PLC·COM 포트 불필요)."""
+import gzip
 import http.client
 import io
 import json
@@ -31,6 +32,14 @@ def files_with_old_lan_word():
 FAKE_PUBLIC_HOST = "dash.example.test"
 FAKE_REMOTE_URL = "https://remote.example.test"
 FAKE_CMD_PI = "ssh pi-test-lan ./plc-collector/pi_service.sh status"
+
+
+def setUpModule():
+    """HTTPServer.server_bind가 부르는 이름 조회를 건너뛴다. 이 노트북에서 getfqdn('127.0.0.2')는 약 5초 걸리고,
+    서버 이름(server_name)은 dashboard가 쓰지 않는다(N-6). 이 모듈이 끝나면 되돌린다."""
+    patcher = mock.patch("socket.getfqdn", side_effect=lambda name="": name)
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
 
 
 def use_fake_site(test: unittest.TestCase, public_host=FAKE_PUBLIC_HOST, remote_url=FAKE_REMOTE_URL):
@@ -924,6 +933,146 @@ class MotorFeedTest(unittest.TestCase):
         self.assertIn("인버터 전원 꺼짐 또는 감시 안 됨", body)
 
 
+TEST_CLIPS = (   # T0(2026-12-25 09:00:00)부터 1초 간격 행 0~4초 중 1~3초만 구간에 든다
+    {"label": "시험 구간 A", "day": "20261225", "start": "09:00:01", "end": "09:00:03", "ladder": "v8"},
+    {"label": "시험 구간 B", "day": "20261225", "start": "09:00:00", "end": "09:00:04", "ladder": "v6"},
+)
+
+
+def write_clip_csv(folder: Path):
+    """PLC 행 0~4초(3초에 비상), 인버터 행 0~4초(3초부터 40Hz → 그 전 15Hz)."""
+    plc_rows = [row(s, pw2=0x40 | FX | LOW) for s in range(3)] + [row(s, EMERGENCY, pw2=0x20 | FX) for s in (3, 4)]
+    (folder / "plc_20261225.csv").write_text(HEADER + "\n" + "".join(line(r) for r in plc_rows), encoding="utf-8")
+    inv = [inv_row(s, hz=15.0 if s < 3 else 40.0) for s in range(5)]
+    text = INV_HEADER + "\n" + "".join(",".join(r.get(c, "0") for c in INV_HEADER.split(",")) + "\n" for r in inv)
+    (folder / "inv_20261225.csv").write_text("\ufeff" + text, encoding="utf-8")
+
+
+class ReplayClipTest(unittest.TestCase):
+    """N-2 장비 꺼짐 때 기록 재생: 고정 구간을 실시간과 같은 계산으로 다시 만든다."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        write_clip_csv(self.dir)
+
+    def test_frames_only_inside_clip(self):
+        frames = d.replay_frames(self.dir, TEST_CLIPS[0])
+        self.assertEqual([f["now"] for f in frames], [d._ms(at(s)) for s in (1, 2, 3)])
+        self.assertEqual([(f["phase"], f["fan"]) for f in frames], [("normal", "low"), ("normal", "low"), ("emergency", "high")])
+        self.assertEqual([f["motor"]["freqHz"] for f in frames], [15.0, 15.0, 40.0])
+        json.dumps(frames)                                   # default 없이 JSON이 된다
+        self.assertNotIn("cmd", frames[0])                   # 운영자용 명령은 넣지 않는다
+
+    def test_cache_builds_once_and_gzips(self):
+        calls = []
+        cache = d.ReplayCache(self.dir, TEST_CLIPS, build=lambda folder, clip: calls.append(clip) or d.replay_frames(folder, clip))
+        first, second = cache.get(0), cache.get(0)
+        self.assertIs(first, second)
+        self.assertEqual(len(calls), 1)
+        body = json.loads(gzip.decompress(first))
+        self.assertEqual((body["label"], body["ladder"], len(body["frames"])), ("시험 구간 A", "v8", 3))
+        self.assertIsNone(cache.get(2))                      # 목록 끝 다음
+        self.assertIsNone(cache.get(-1))
+
+    def test_concurrent_first_requests_build_each_clip_once(self):
+        calls, gate = [], threading.Event()
+
+        def slow_build(folder, clip):
+            calls.append(clip["label"])
+            gate.wait(2)                                     # 다른 스레드가 모두 기다리게 붙잡는다
+            return d.replay_frames(folder, clip)
+
+        cache = d.ReplayCache(self.dir, TEST_CLIPS, build=slow_build)
+        threads = [threading.Thread(target=cache.get, args=(n % 2,)) for n in range(8)]
+        for t in threads:
+            t.start()
+        time.sleep(0.2)
+        gate.set()
+        for t in threads:
+            t.join(5)
+        self.assertEqual(sorted(calls), ["시험 구간 A", "시험 구간 B"])
+
+    def test_missing_files_not_listed(self):
+        cache = d.ReplayCache(self.dir, TEST_CLIPS + ({**TEST_CLIPS[0], "day": "20261201"},))
+        self.assertEqual([c["clip"] for c in cache.available()], [0, 1])
+        self.assertIsNone(cache.get(2))                      # 파일 없음
+        (self.dir / "inv_20261225.csv").unlink()
+        self.assertEqual(cache.available(), [])              # 두 파일이 다 있어야 한다
+
+    def test_state_lists_replays(self):
+        with mock.patch.object(d, "REPLAY_CLIPS", TEST_CLIPS), mock.patch.object(d.ReplayCache.__init__, "__defaults__",
+                                                                                 (TEST_CLIPS, d.replay_frames)):
+            st = d.Dashboard(self.dir).state("public")
+        self.assertEqual(st["replays"], [{"clip": 0, "label": "시험 구간 A", "ladder": "v8"},
+                                         {"clip": 1, "label": "시험 구간 B", "ladder": "v6"}])
+
+    def test_real_clips_are_fixed_and_numbered_from_zero(self):
+        self.assertEqual([c["day"] for c in d.REPLAY_CLIPS], ["20261226", "20261224"])
+        for c in d.REPLAY_CLIPS:
+            self.assertRegex(c["start"] + c["end"], r"^(\d\d:\d\d:\d\d){2}$")
+            self.assertLess(c["start"], c["end"])
+
+
+class ReplayHttpTest(unittest.TestCase):
+    def setUp(self):
+        use_fake_site(self)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        write_clip_csv(Path(tmp.name))
+        patcher = mock.patch.object(d.ReplayCache.__init__, "__defaults__", (TEST_CLIPS, d.replay_frames))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.dir = Path(tmp.name)
+
+    def serve(self, access=None):
+        srv = d.make_server(0, self.dir, access, host="127.0.0.1")
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        self.host, self.port = srv.server_address
+
+    def get(self, path, method="GET", **headers):
+        c = http.client.HTTPConnection(self.host, self.port, timeout=5)
+        self.addCleanup(c.close)
+        c.request(method, path, headers={"Host": f"{self.host}:{self.port}", **headers})
+        r = c.getresponse()
+        return r.status, r.read(), r.headers
+
+    def test_gzip_and_plain(self):
+        self.serve()
+        code, body, h = self.get("/api/replay?clip=0", **{"Accept-Encoding": "gzip"})
+        self.assertEqual((code, h["Content-Encoding"], h["Vary"]), (200, "gzip", "Accept-Encoding"))
+        self.assertEqual(len(json.loads(gzip.decompress(body))["frames"]), 3)
+        code, body, h = self.get("/api/replay?clip=1")
+        self.assertEqual((code, h["Content-Encoding"]), (200, None))
+        self.assertEqual(len(json.loads(body)["frames"]), 5)
+
+    def test_bad_clip_is_404(self):
+        self.serve()
+        for q in ("?clip=2", "?clip=-1", "?clip=0x1", "?clip=", "?clip=1;x", "", "?clip=000", "?clip=%30%0A",
+                  "?clip=+1", "?clip=%201", "?other=0"):
+            self.assertEqual(self.get("/api/replay" + q)[0], 404, q)
+        self.assertEqual(self.get("/api/replay?clip=0", method="POST")[0], 404)    # 쓰기 경로 없음
+
+    def test_pin_mode_needs_cookie(self):
+        access = d.PhoneAccess(self.dir / "logs" / "phone_access.json")
+        self.serve(access)
+        self.assertEqual(self.get("/api/replay?clip=0")[0], 401)
+        self.assertEqual(self.get("/api/replay?clip=0", Cookie=f"{access.COOKIE}={access.token}")[0], 200)
+
+    def test_page_replay_texts(self):
+        body = (Path(d.__file__).parent / "dashboard.html").read_text(encoding="utf-8")
+        for text in ("기록 재생 · ", "지금 장비 상태가 아님", "이 기록 구간 통계", "장비가 켜져 실시간으로 돌아왔습니다",
+                     "이 시각에는 PLC 응답이 없었습니다(기록)", "운전 허가 스위치: ", "const REPLAY_FAST = 10;"):
+            self.assertIn(text, body)
+        # 재생 버튼은 장비가 꺼져 있을 때만(서버 끊김 제외), 장비가 켜지면 재생을 끝낸다
+        self.assertIn('box.hidden = !!replay || !OFF.includes(s.conn) || s.conn === "server" || !list.length;', body)
+        self.assertIn('if (replay && !OFF.includes(live.conn)) endReplay(', body)
+        self.assertIn('$("status").hidden = !!replay;', body)
+
+
 class HttpTest(unittest.TestCase):
     def setUp(self):
         use_fake_site(self)
@@ -966,6 +1115,13 @@ class HttpTest(unittest.TestCase):
         self.srv.shutdown()
         self.srv.server_close()
         d.make_server(self.port, Path(".")).server_close()     # 같은 포트로 바로 다시 열림
+
+    def test_server_bind_skips_name_lookup(self):
+        """N-6: 127.0.0.2 서버를 여는 데 이름 조회(약 5초)를 기다리지 않는다(setUpModule)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            started = time.monotonic()
+            d.make_server(0, Path(tmp), host="127.0.0.2").server_close()
+            self.assertLess(time.monotonic() - started, 1.0)
 
 
 class PhoneTest(unittest.TestCase):
@@ -1243,6 +1399,9 @@ class PhoneTest(unittest.TestCase):
         self.assertIn('const TABS = [["tab-about", "tabAbout"], ["tab-collector", "tabCollector"], ["tab-remote", "tabRemote"]]', body)   # 화살표 키 순서
         self.assertIn('const HASH_TABS = {"#about": "tab-about", "#collector": "tab-collector", "#remote": "tab-remote"};', body)
         self.assertIn('<div id="conn" role="status" hidden>', body)   # 첫 화면(소개)에서는 연결 표시를 숨김
+        self.assertIn("원격 비상·환기 강화·평상 단계 선택은 현장 관리자가 내부 네트워크에서만", body)   # N-7a 원격 탭 아래 글
+        self.assertIn('low2: "팬 저속+중속"', body)            # N-7a: 팬 표시는 단자 이름으로(시나리오 표와 같게)
+        self.assertNotIn('low2: "팬 평상 2단"', body)
         self.assertIn("<svg class=\"arch\"", body)
         about = body[body.index('id="tabAbout"'):body.index('id="tabCollector"')]
         for word in ("P00025", "래더 (v8, 42렁)", "P00005", "P00028", "P0002A", "M0000C", "T0008", "CH343G", "MQTT",

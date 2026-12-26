@@ -4,11 +4,15 @@
     ~/venvs/plc-opcua/bin/python -m unittest test_opcua_server      (파이)
 """
 import asyncio
+import contextlib
+import io
 import os
+import re
 import socket
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 from datetime import datetime, timedelta, timezone
 
 import bridge as b
@@ -20,6 +24,7 @@ try:
     from asyncua.crypto.cert_gen import setup_self_signed_certificate
     from asyncua.crypto.security_policies import SecurityPolicyBasic256Sha256
     from cryptography.x509.oid import ExtendedKeyUsageOID
+    import opcua_read_example as ex
     HAS_ASYNCUA = True
 except ImportError:
     HAS_ASYNCUA = False
@@ -360,3 +365,95 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
         for path, node in self.nodes.items():
             levels = await node.get_access_level()
             self.assertNotIn(write_bit, levels, path)
+
+    # --- N-4 받기 예제(opcua_read_example.py)를 같은 시험 서버에 돌린다 ---
+
+    def example_args(self, name="good", server_cert=None, url=None) -> list[str]:
+        key, cert = self.client_files[name]
+        return ["--url", url or self.url, "--cert", str(cert), "--key", str(key),
+                "--server-cert", str(server_cert or self.files.cert)]
+
+    async def run_example(self, args) -> tuple[int, str]:
+        """예제 main()은 asyncio.run을 부르므로 다른 스레드에서 돌리고 출력을 모은다."""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = await asyncio.to_thread(ex.main, args)
+        return code, out.getvalue()
+
+    async def test_example_reads_every_variable(self):
+        _, cert = self.client_files["good"]
+        rows = await ex.read_all(self.url, cert, self.client_files["good"][0], self.files.cert, CLIENT_URI["good"])
+        found = {path: (value, status) for path, value, status in rows}
+        self.assertEqual(set(found), set(self.nodes))
+        self.assertEqual(found["plc1.state.phase"], ("boost", "Good"))
+        self.assertEqual(found["plc1.inverter.freq_hz"][1], "BadNoCommunication")     # 시험 서버의 인버터는 꺼짐
+
+    async def test_example_main_prints_lines(self):
+        code, out = await self.run_example(self.example_args())
+        self.assertEqual(code, 0)
+        self.assertIn("plc1.state.phase = boost\n", out)
+        self.assertIn("plc1.inverter.freq_hz = (BadNoCommunication)\n", out)
+
+    async def test_example_untrusted_cert(self):
+        code, out = await self.run_example(self.example_args("bad"))
+        self.assertEqual(code, 1)
+        self.assertIn("BadCertificateUntrusted", out)
+        self.assertIn("trusted/", out)
+
+    async def test_example_wrong_server_cert(self):
+        """다른 서버 인증서로는 서버가 답하지 않아 시간 초과로 끝난다(값을 읽지 않는다)."""
+        with mock.patch.object(ex, "TIMEOUT_SEC", 2):
+            code, out = await self.run_example(self.example_args(server_cert=self.client_files["bad"][1]))
+        self.assertEqual(code, 1)
+        self.assertNotIn("plc1.", out)
+        self.assertIn("--server-cert", out)
+
+    async def test_example_closed_port(self):
+        code, out = await self.run_example(self.example_args(url=f"opc.tcp://127.0.0.1:{free_port()}/plc-demo/"))
+        self.assertEqual(code, 1)
+        self.assertIn("서버에 닿지 않습니다", out)
+
+
+@unittest.skipUnless(HAS_ASYNCUA, "asyncua 없음 (파이 venv에서 실행)")
+class ReadExampleOfflineTest(unittest.IsolatedAsyncioTestCase):
+    """서버 없이 보는 예제 시험: 인증서의 앱 URI, 인자, 소스에 내부 주소·쓰기 호출이 없음."""
+
+    async def test_app_uri_from_der_and_pem(self):
+        with tempfile.TemporaryDirectory() as folder:
+            key, cert = await make_client_cert(Path(folder), "good")
+            pem = Path(folder) / "good_cert.pem"
+            pem.write_bytes(x509_to_pem(cert.read_bytes()))
+            self.assertEqual(ex.app_uri_from_cert(cert), CLIENT_URI["good"])
+            self.assertEqual(ex.app_uri_from_cert(pem), CLIENT_URI["good"])
+
+    def test_all_arguments_required(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as caught:
+            ex.main([])
+        self.assertEqual(caught.exception.code, 2)
+
+    def test_missing_or_broken_files(self):
+        """파일 문제는 접속 전에 알려 준다("서버에 닿지 않습니다"로 잘못 안내하지 않음)."""
+        with tempfile.TemporaryDirectory() as folder:
+            real = Path(folder) / "real.der"
+            real.write_bytes(b"not a certificate")
+            missing = str(Path(folder) / "missing.pem")
+            base = ["--url", "opc.tcp://127.0.0.1:1/plc-demo/", "--cert", str(real), "--key", str(real),
+                    "--server-cert", str(real)]
+            for args, expected in ((base[:5] + [missing] + base[6:], "--key 파일이 없습니다"),
+                                   (base, "--cert를 인증서로 읽지 못했습니다")):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    self.assertEqual(ex.main(args), 1)
+                self.assertIn(expected, out.getvalue())
+
+    def test_source_has_no_internal_address_or_writes(self):
+        source = Path(ex.__file__).read_text(encoding="utf-8")
+        for pattern in (r"\b192\.168\.\d+\.\d+\b", r"\b10\.\d+\.\d+\.\d+\b",       # 사설 대역 3개
+                        r"\b172\.(1[6-9]|2\d|3[01])\.\d+\.\d+\b", r"write_value", r"call_method"):
+            self.assertIsNone(re.search(pattern, source), pattern)
+
+
+def x509_to_pem(der: bytes) -> bytes:
+    from cryptography import x509
+    from cryptography.hazmat.primitives.serialization import Encoding
+    return x509.load_der_x509_certificate(der).public_bytes(Encoding.PEM)
