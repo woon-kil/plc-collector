@@ -13,6 +13,21 @@ from pathlib import Path
 
 import dashboard as d
 
+OLD_LAN_WORD = "집" + " 안"        # 이 파일도 검사하므로 낱말을 붙여 쓰지 않는다
+SCANNED_SUFFIXES = {".py", ".html", ".md", ".sh", ".ps1", ".conf", ".service"}
+SKIPPED_DIRS = {"docs", ".git", "__pycache__", "data", "logs"}      # docs의 옛 문서는 당시 기록이라 그대로 둔다
+SCANNED_JSON = ("site.example.json", "config.json", "inverter.json")   # site.json은 저장소 밖 값이라 보지 않음
+
+
+def files_with_old_lan_word():
+    """저장소에서 옛 문구가 남은 파일 이름."""
+    root = Path(__file__).resolve().parent
+    candidates = [root / name for name in SCANNED_JSON]
+    candidates += [p for p in root.rglob("*") if p.suffix in SCANNED_SUFFIXES
+                   and not SKIPPED_DIRS & set(p.relative_to(root).parts)]
+    return sorted(p.relative_to(root).as_posix() for p in candidates
+                  if p.is_file() and OLD_LAN_WORD in p.read_text(encoding="utf-8", errors="ignore"))
+
 FAKE_PUBLIC_HOST = "dash.example.test"
 FAKE_REMOTE_URL = "https://remote.example.test"
 FAKE_CMD_PI = "ssh pi-test-lan ./plc-collector/pi_service.sh status"
@@ -951,7 +966,7 @@ class HttpTest(unittest.TestCase):
 
 
 class PhoneTest(unittest.TestCase):
-    """127.0.0.2 서버에 127.0.0.2에서 접속하면 집 안 휴대폰과 같은 경로를 지난다.
+    """127.0.0.2 서버에 127.0.0.2에서 접속하면 내부 휴대폰과 같은 경로를 지난다.
     보내는 쪽 주소를 정하지 않으면 Windows는 127.0.0.1에서 보낸다(터널과 같은 상대방 주소)."""
 
     def setUp(self):
@@ -1038,13 +1053,13 @@ class PhoneTest(unittest.TestCase):
             self.assertEqual(self.login(Host=d.PUBLIC_HOST, Origin=origin)[0], 403)
 
     def test_home_login_has_no_secure(self):
-        """③ 집 안 http 로그인 쿠키에는 Secure가 없다(붙이면 http에서 저장되지 않음)."""
+        """③ 내부 http 로그인 쿠키에는 Secure가 없다(붙이면 http에서 저장되지 않음)."""
         self.serve("127.0.0.2")
         code, _, h = self.login(src="127.0.0.2")
         self.assertEqual(code, 303)
         self.assertNotIn("Secure", h["Set-Cookie"])
         self.assertEqual(self.login(src="127.0.0.2", Origin=f"https://{d.PUBLIC_HOST}")[0], 403)
-        # 집 안 접속자가 Host만 공개 주소로 바꿔도 터널로 보지 않는다
+        # 내부 접속자가 Host만 공개 주소로 바꿔도 터널로 보지 않는다
         self.assertNotIn("Secure", self.login(src="127.0.0.2", Host=d.PUBLIC_HOST)[2]["Set-Cookie"])
 
     def test_lock_is_per_client(self):
@@ -1064,7 +1079,7 @@ class PhoneTest(unittest.TestCase):
         self.assertIn("127.0.0.1", self.access._clients)
 
     def test_home_cannot_fake_client(self):
-        """⑥ 집 안 접속자는 Cf-Connecting-IP를 바꿔 가며 보내도 자기 주소로 잠긴다."""
+        """⑥ 내부 접속자는 Cf-Connecting-IP를 바꿔 가며 보내도 자기 주소로 잠긴다."""
         self.serve("127.0.0.2")
         codes = [self.login(self.bad, src="127.0.0.2", Cf_Connecting_IP=f"198.51.100.{i}")[0] for i in range(5)]
         self.assertEqual(codes, [401] * 4 + [429])
@@ -1131,14 +1146,14 @@ class PhoneTest(unittest.TestCase):
             self.assertEqual(self.req("/api/state", Host=host)[0], 403, host)
 
     def test_tabs_and_remote_frame(self):
-        """통합 페이지: 기본 탭은 수집·모니터링, 원격 제어 iframe은 처음엔 src 없음, CSP는 plc-remote만 iframe 허용."""
+        """통합 페이지: 기본 탭은 소개, 원격 제어 iframe은 처음엔 src 없음, CSP는 plc-remote만 iframe 허용."""
         self.serve_plain(public=True, host="127.0.0.2")
         code, body, h = self.req("/", Host=d.PUBLIC_HOST)
         self.assertEqual(code, 200)
         csp = h["Content-Security-Policy"]
         self.assertIn(f"frame-src {d.REMOTE_URL} https://www.youtube-nocookie.com;", csp)
         self.assertIn("frame-ancestors 'none'", csp)          # 이 화면을 남이 끼워 넣는 것은 계속 막음
-        self.assertIn('id="tab-collector" aria-controls="tabCollector" aria-selected="true"', body)
+        self.assertIn('id="tab-collector" aria-controls="tabCollector" aria-selected="false" tabindex="-1"', body)
         self.assertIn('id="tab-remote" aria-controls="tabRemote" aria-selected="false"', body)
         self.assertIn('id="tabRemote" class="panel" role="tabpanel" aria-labelledby="tab-remote" hidden', body)
         frame = body[body.index('<iframe id="remoteFrame"'):]
@@ -1147,7 +1162,7 @@ class PhoneTest(unittest.TestCase):
         self.assertIn(f'data-src="{d.REMOTE_URL}/"', frame)
 
     def test_empty_public_host_rejects_empty_host_header(self):
-        """site.json에 public_host가 없으면 Host가 빈 요청이 공개 주소로 통과하지 않는다. 집 안 주소는 그대로 열린다."""
+        """site.json에 public_host가 없으면 Host가 빈 요청이 공개 주소로 통과하지 않는다. 내부 주소는 그대로 열린다."""
         use_fake_site(self, public_host="")
         self.serve_plain(public=True, host="127.0.0.2")
         for path in ("/", "/api/state"):
@@ -1173,7 +1188,7 @@ class PhoneTest(unittest.TestCase):
         self.assertNotIn("__REMOTE", body)
 
     def test_viewer_and_cmd(self):
-        """공개 주소나 Cloudflare 헤더가 있으면 방문자(복구 명령 없음), 집 안 주소는 운영자(명령 있음)."""
+        """공개 주소나 Cloudflare 헤더가 있으면 방문자(복구 명령 없음), 내부 주소는 운영자(명령 있음)."""
         self.serve_plain(public=True, host="127.0.0.2")
         cases = [({"Host": d.PUBLIC_HOST}, "public"), ({"Cf_Ray": "abc"}, "public"),
                  ({"Cf_Connecting_IP": "203.0.113.5"}, "public"), ({}, "operator")]
@@ -1213,14 +1228,18 @@ class PhoneTest(unittest.TestCase):
         self.assertNotIn("허가 꺼짐", html)
 
     def test_about_tab(self):
-        """탭 3개(수집·모니터링 기본, 원격 제어, 소개), 소개 패널은 처음에 숨김, #about으로 열 수 있음."""
+        """탭 3개(소개 기본·맨 앞, 수집·모니터링, 원격 제어). #collector·#remote·#about으로 바로 열 수 있음(사용자 지시 12/25)."""
         self.serve_plain(public=True, host="127.0.0.2")
         body = self.req("/", Host=d.PUBLIC_HOST)[1]
         self.assertEqual(body.count('role="tab" '), 3)
-        self.assertIn('id="tab-about" aria-controls="tabAbout" aria-selected="false"', body)
-        self.assertIn('id="tabAbout" class="panel about" role="tabpanel" aria-labelledby="tab-about" hidden', body)
-        self.assertIn('["tab-about", "tabAbout"]', body)
-        self.assertIn('location.hash === "#about"', body)
+        self.assertIn('id="tab-about" aria-controls="tabAbout" aria-selected="true">', body)
+        self.assertIn('id="tabAbout" class="panel about" role="tabpanel" aria-labelledby="tab-about">', body)
+        self.assertIn('id="tabCollector" class="panel" role="tabpanel" aria-labelledby="tab-collector" hidden>', body)
+        self.assertLess(body.index('id="tab-about"'), body.index('id="tab-collector"'))   # 버튼 순서
+        self.assertLess(body.index('id="tab-collector"'), body.index('id="tab-remote"'))
+        self.assertIn('const TABS = [["tab-about", "tabAbout"], ["tab-collector", "tabCollector"], ["tab-remote", "tabRemote"]]', body)   # 화살표 키 순서
+        self.assertIn('const HASH_TABS = {"#about": "tab-about", "#collector": "tab-collector", "#remote": "tab-remote"};', body)
+        self.assertIn('<div id="conn" role="status" hidden>', body)   # 첫 화면(소개)에서는 연결 표시를 숨김
         self.assertIn("<svg class=\"arch\"", body)
         about = body[body.index('id="tabAbout"'):body.index('id="tabCollector"')]
         for word in ("P00025", "래더 (v7, 37렁)", "P00005", "P00028", "P0002A", "M0000C", "T0008", "CH343G", "MQTT",
@@ -1234,27 +1253,38 @@ class PhoneTest(unittest.TestCase):
                      "대피 중에 바꾸면 위험"):          # 원문을 확인하지 못한 주장(E-3 보고서)
             self.assertNotIn(word, about)
         self.assertNotIn("cloudflare", about.lower())      # 공개 방식은 소개하지 않음
+        for word in ("OPC UA 출력", "익명 읽기 전용", "보안 정책 None", "OPC UA(asyncua)"):   # D-3: 두 번째 표준 출구
+            self.assertIn(word, about)
+        self.assertNotIn("4840", about)                    # 내부 전용 포트는 공개 화면에 쓰지 않음(MQTT 1884와 같음)
+        self.assertNotIn("1884", about)
         rungs = about[about.index("래더 (v7"):]
         for n in range(7, 38):
             self.assertEqual(rungs.count(f"<tr><td>{n}</td>"), 1, n)
         self.assertLess(about.index("<h2>시나리오"), about.index("<h2>구성도"))   # 처음 온 사람은 무엇을 하는지부터
         # 데모 영상: 자동 재생 없이 끼워 넣고, 소개 탭을 처음 열 때만 불러온다. 막힌 곳을 위해 새 탭 링크도 둔다
         self.assertIn('<a href="https://youtu.be/EJ5rLOVUr4I" target="_blank" rel="noopener noreferrer">', about)
-        self.assertIn('<a href="https://youtu.be/mq9Il4rZTZk" target="_blank" rel="noopener noreferrer">', about)   # 데모 영상 2(원격 제어), 링크만
-        self.assertEqual(about.count("<iframe"), 1)
-        video = about[about.index('<iframe id="demoVideo"'):]
-        video = video[:video.index(">")]
-        self.assertIn('data-src="https://www.youtube-nocookie.com/embed/EJ5rLOVUr4I"', video)
-        self.assertNotIn(" src=", video)
-        self.assertNotIn("autoplay", video)
-        self.assertIn('if (id === "tab-about" && !video.src) video.src = video.dataset.src;', body)
+        self.assertIn('<a href="https://youtu.be/mq9Il4rZTZk" target="_blank" rel="noopener noreferrer">', about)   # 데모 영상 2(원격 제어)
+        self.assertEqual(about.count("<iframe"), 2)
+        self.assertLess(about.index("<h3>영상 1: 현장 동작</h3>"), about.index("<h3>영상 2: 원격 제어</h3>"))
+        for video_id in ("EJ5rLOVUr4I", "mq9Il4rZTZk"):
+            embed = f'data-src="https://www.youtube-nocookie.com/embed/{video_id}"'
+            start = about.rindex("<iframe", 0, about.index(embed))
+            video = about[start:about.index(">", start)]
+            self.assertIn('class="video', video)
+            self.assertIn('loading="lazy"', video)
+            self.assertNotIn(" src=", video)
+            self.assertNotIn("autoplay", video)
+        self.assertIn('querySelectorAll("#tabAbout iframe.video[data-src]")', body)   # 영상이 몇 개든 처음 열 때만 불러옴
 
     def test_visitor_view_when_equipment_off(self):
         """장비가 꺼져도 방문자에게 무엇인지 알리고, 빈 카드 대신 마지막으로 동작한 날을 보인다(화면 다듬기)."""
         self.serve_plain(public=True, host="127.0.0.2")
         body = self.req("/", Host=d.PUBLIC_HOST)[1]
         self.assertIn('$("intro").hidden = !pub;', body)                  # 꺼져도 첫 줄 안내를 숨기지 않음
-        self.assertIn("책상 위 실제 PLC로 만든 터널 진입 신호와 환기팬에 연결돼", body)   # 꺼짐 안내
+        for path in ("dashboard.html", "README.md"):                   # 사용자 지시(12/25): "책상 위" 문구는 쓰지 않음
+            self.assertNotIn("책상", (Path(__file__).resolve().parent / path).read_text(encoding="utf-8"), path)
+        self.assertEqual(files_with_old_lan_word(), [])              # 사용자 지시(12/25): 옛 문구를 "내부"로 바꿈
+        self.assertIn("이 화면은 실제 PLC로 만든 터널 진입 신호와 환기팬에 연결돼", body)   # 꺼짐 안내
         self.assertIn("PLC 무응답에는 전원을 끈 시간이 들어 있습니다", body)      # 날짜별 기록 설명
         self.assertIn('id="lastRun"', body)
         self.assertIn("마지막으로 동작한 날", body)

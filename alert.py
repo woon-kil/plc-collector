@@ -46,7 +46,7 @@ REMOTE_STALE_SEC = 300          # plc-remote가 이 시간 넘게 못 읽으면 
 COLLECTOR_FRESH_SEC = 10        # 수집기 가장 최근 행이 이 시간 안의 OK일 때만 원격을 본다(PLC 전원을 끄는 순간 오알림 방지)
 USB_DEVICES = Path("/sys/bus/usb/devices")
 CH340_ID = ("1a86", "7523")     # USB-RS485 변환기 (collector.py의 CH340_ID와 같은 값)
-SITE = load_site()              # 파이 ssh 접속 이름, 집 안 대시보드 주소(저장소 밖 값)
+SITE = load_site()              # 파이 ssh 접속 이름, 내부 대시보드 주소(저장소 밖 값)
 
 log = logging.getLogger("alert")
 

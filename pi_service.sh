@@ -14,6 +14,9 @@
 #   sudo ./pi_service.sh install-bridge     MQTT 발행만 등록하고 시작 (먼저 python3-paho-mqtt 설치, 다른 서비스는 그대로)
 #   sudo ./pi_service.sh uninstall-bridge   MQTT 발행만 끄고 등록 삭제
 #   ./pi_service.sh restart bridge      MQTT 발행만 다시 실행
+#   sudo ./pi_service.sh install-opcua      OPC UA 서버만 등록하고 시작, 4840 내부 대역 방화벽 허용 (먼저 venv 설치, README)
+#   sudo ./pi_service.sh uninstall-opcua    OPC UA 서버만 끄고 등록·방화벽 규칙 삭제
+#   ./pi_service.sh restart opcua       OPC UA 서버만 다시 실행
 #   ./pi_service.sh status           동작 상태 확인
 #   ./pi_service.sh pin              화면 접속 PIN 확인 (공개 모드라 PIN 없음)
 #   ./pi_service.sh backup           지금 USB 메모리에 백업
@@ -24,7 +27,7 @@ set -euo pipefail
 DIR=$(dirname "$(readlink -f "$0")")
 OWNER=$(stat -c %U "$DIR")
 PORT=8765
-# 화면 접속을 허용할 공유기 대역(site.json의 lan). 집 안 사설 대역의 일부일 때만 받고, 아니면 빈 값
+# 화면 접속을 허용할 공유기 대역(site.json의 lan). 내부 사설 대역의 일부일 때만 받고, 아니면 빈 값
 LAN=$(/usr/bin/python3 - "$DIR/site.json" <<'PY'
 import ipaddress, json, sys
 HOME_LANS = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
@@ -35,18 +38,23 @@ except Exception:
     print("")        # 없거나 틀리면 빈 값. set -e로 스크립트가 멈추지 않게 여기서 끝낸다
 PY
 )
-NO_LAN_MSG="site.json의 lan이 없거나 집 안 대역이 아니어서 화면 접속 방화벽 규칙을"
+NO_LAN_MSG="site.json의 lan이 없거나 내부 대역이 아니어서 화면 접속 방화벽 규칙을"
 USB=/mnt/plc-backup                   # 백업용 USB 메모리
 BACKUP_WARN_HOURS=3
 SERVICES=(plc-collector plc-dashboard)
 INVERTER=plc-inverter                 # 따로 등록하고 따로 끈다
 BRIDGE=plc-bridge                     # MQTT 발행. 따로 등록하고 따로 끈다
+OPCUA=plc-opcua                       # OPC UA 서버. 따로 등록하고 따로 끈다
+OPCUA_PORT=4840
+# asyncua는 apt에 없어 폴더 주인의 가상환경에 설치한다(requirements-opcua.txt). sudo로 실행해도 주인의 홈을 본다
+OPCUA_PYTHON="$(getent passwd "$OWNER" | cut -d: -f6)/venvs/plc-opcua/bin/python"
 RULE=(allow from "$LAN" to any port "$PORT" proto tcp)
+OPCUA_RULE=(allow from "$LAN" to any port "$OPCUA_PORT" proto tcp)
 
 die() { echo "오류: $*" >&2; exit 1; }
 need_root() { [ "$(id -u)" = 0 ] || die "관리자 권한이 필요합니다: sudo $DIR/pi_service.sh $1"; }
 
-# 이름, 설명, 실행할 파일과 옵션, 쓰기 허용 폴더, 추가 설정
+# 이름, 설명, 실행할 파일과 옵션, 쓰기 허용 폴더, 추가 설정, 파이썬(생략하면 시스템 파이썬)
 write_unit() {
     cat > "/etc/systemd/system/$1.service" <<UNIT
 # pi_service.sh가 만든 파일
@@ -58,7 +66,7 @@ StartLimitIntervalSec=0
 [Service]
 User=$OWNER
 WorkingDirectory=$DIR
-ExecStart=/usr/bin/python3 $DIR/$3
+ExecStart=${6:-/usr/bin/python3} $DIR/$3
 Restart=always
 RestartSec=10
 Environment=PYTHONDONTWRITEBYTECODE=1
@@ -101,6 +109,13 @@ Nice=10
 [Unit]
 Wants=mosquitto.service
 After=mosquitto.service"
+
+# OPC UA 서버도 CSV만 읽는다. 방화벽(ufw)에 더해 서비스 자체도 파이 안과 내부 대역에서 온 접속만 받는다.
+# 내부 대역을 모르면(site.json) 파이 안에서만 받는다
+OPCUA_UNIT="PrivateDevices=yes
+Nice=10
+IPAddressDeny=any
+IPAddressAllow=localhost${LAN:+ $LAN}"
 
 # 수집을 방해하지 않게 가장 낮은 우선순위로 실행한다. USB 메모리 연결 여부는 backup.py가 확인한다
 write_backup_units() {
@@ -215,6 +230,27 @@ uninstall_bridge() {
     echo "MQTT 발행 등록을 삭제했습니다. 로그는 그대로 있습니다."
 }
 
+install_opcua() {
+    prepare_install
+    runuser -u "$OWNER" -- "$OPCUA_PYTHON" -c 'import asyncua, serial' \
+        || die "OPC UA 가상환경이 없거나 패키지가 빠졌습니다: $OPCUA_PYTHON (README의 OPC UA 설치 참고)"
+    write_unit "$OPCUA" "PLC OPC UA 서버" opcua_server.py "$DIR/logs" "$OPCUA_UNIT" "$OPCUA_PYTHON"
+    systemctl daemon-reload
+    systemctl enable "$OPCUA"
+    systemctl restart "$OPCUA"
+    if ! command -v ufw > /dev/null; then return 0; fi
+    if [ -n "$LAN" ]; then ufw "${OPCUA_RULE[@]}"; else echo "site.json의 lan이 없어 OPC UA 방화벽 규칙을 만들지 않음(파이 안에서만 접속)"; fi
+}
+
+uninstall_opcua() {
+    [ -e "/etc/systemd/system/$OPCUA.service" ] || { echo "OPC UA 서버: 등록되어 있지 않음"; return; }
+    systemctl disable --now "$OPCUA"
+    rm "/etc/systemd/system/$OPCUA.service"
+    systemctl daemon-reload
+    if command -v ufw > /dev/null && [ -n "$LAN" ]; then ufw delete "${OPCUA_RULE[@]}" || true; fi
+    echo "OPC UA 서버 등록을 삭제했습니다. 로그와 가상환경은 그대로 있습니다."
+}
+
 install_services() {
     prepare_install
     write_unit plc-collector "PLC 수집기" collector.py "$DIR/data $DIR/logs" "$SERIAL_UNIT"
@@ -261,7 +297,8 @@ restart_services() {
         collector) targets=(plc-collector) ;;
         inverter)  targets=("$INVERTER") ;;
         bridge)    targets=("$BRIDGE") ;;
-        *)         echo "오류: restart 대상은 dashboard, collector, inverter, bridge입니다 (생략하면 앞의 둘)" >&2; exit 2 ;;
+        opcua)     targets=("$OPCUA") ;;
+        *)         echo "오류: restart 대상은 dashboard, collector, inverter, bridge, opcua입니다 (생략하면 앞의 둘)" >&2; exit 2 ;;
     esac
     for s in "${targets[@]}"; do
         pid=$(systemctl show -p MainPID --value "$s")
@@ -310,6 +347,13 @@ show_bridge() {
     if [ -f "$DIR/logs/bridge.log" ]; then echo "  최근 로그: $(tail -n 1 "$DIR/logs/bridge.log")"; fi
 }
 
+show_opcua() {
+    [ -e "/etc/systemd/system/$OPCUA.service" ] || return 0
+    echo "OPC UA 서버: 자동 실행 $(systemctl is-enabled "$OPCUA" 2> /dev/null || true)," \
+         "상태 $(systemctl is-active "$OPCUA" || true), 재시작 $(systemctl show -p NRestarts --value "$OPCUA")회"
+    if [ -f "$DIR/logs/opcua.log" ]; then echo "  최근 로그: $(tail -n 1 "$DIR/logs/opcua.log")"; fi
+}
+
 # 값은 보이지 않고, 비어 있는 항목 이름만 알린다
 show_site() {
     /usr/bin/python3 - "$DIR/site.json" <<'PY' || true
@@ -356,6 +400,7 @@ PY
     if [ -s "$DIR/logs/hang.log" ]; then echo "멈춤 기록 있음: $DIR/logs/hang.log"; fi
     show_inverter
     show_bridge
+    show_opcua
     show_backup
     show_alert
     show_site
@@ -365,11 +410,13 @@ case "${1:-}" in
     install)   need_root install; install_services; sleep 5; show_status ;;
     start)     need_root start; systemctl enable --now "${SERVICES[@]}"; sleep 5; show_status ;;
     stop)      need_root stop; systemctl disable --now "${SERVICES[@]}"; show_status ;;
-    uninstall) need_root uninstall; uninstall_bridge; uninstall_inverter; uninstall_services ;;
+    uninstall) need_root uninstall; uninstall_opcua; uninstall_bridge; uninstall_inverter; uninstall_services ;;
     install-inverter)   need_root install-inverter; install_inverter; sleep 5; show_inverter ;;
     uninstall-inverter) need_root uninstall-inverter; uninstall_inverter ;;
     install-bridge)     need_root install-bridge; install_bridge; sleep 5; show_bridge ;;
     uninstall-bridge)   need_root uninstall-bridge; uninstall_bridge ;;
+    install-opcua)      need_root install-opcua; install_opcua; sleep 5; show_opcua ;;
+    uninstall-opcua)    need_root uninstall-opcua; uninstall_opcua ;;
     restart)   restart_services "${2:-}" ;;
     status)    show_status ;;
     pin)       echo "PIN 없음: 대시보드는 공개 모드(--public)라 누구나 봅니다" ;;

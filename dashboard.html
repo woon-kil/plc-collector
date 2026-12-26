@@ -129,31 +129,36 @@ th{color:var(--ink2);font-weight:400;font-size:14px}th:last-child,td:last-child{
 .arch text.t{font-weight:700}
 .arch line,.arch path.ln{stroke:var(--ink2);stroke-width:1.5;fill:none}
 .arch marker path{fill:var(--ink2)}
-.video{display:block;width:100%;aspect-ratio:5/2;margin:10px 0;border:0;border-radius:8px;background:#000}   /* 영상은 2000x800 */
+.video{display:block;width:100%;aspect-ratio:5/2;margin:10px 0;border:0;border-radius:8px;background:#000}   /* 영상 1은 2000x800 */
+.video.demo2{aspect-ratio:1700/816}   /* 영상 2는 1700x816 */
+.about h3{font-size:15px;margin:18px 0 0}
 #remoteFrame{width:100%;height:calc(100vh - 160px);min-height:600px;border:1px solid var(--line);border-radius:8px;background:var(--card)}
 @media (max-width:720px){.status{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.top{grid-template-columns:minmax(0,1fr)}.lamp{width:72px;height:72px}#left{font-size:48px}.now{column-gap:20px}}
 </style>
 </head>
 <body>
 <main>
-  <header><h1>터널 진입 신호와 환기팬</h1><div id="conn" role="status"><i></i><span>연결 중</span></div></header>
+  <header><h1>터널 진입 신호와 환기팬</h1><div id="conn" role="status" hidden><i></i><span>연결 중</span></div></header>
   <div class="tabs" role="tablist" aria-label="화면 선택">
-    <button type="button" role="tab" id="tab-collector" aria-controls="tabCollector" aria-selected="true">수집·모니터링</button>
+    <button type="button" role="tab" id="tab-about" aria-controls="tabAbout" aria-selected="true">소개</button>
+    <button type="button" role="tab" id="tab-collector" aria-controls="tabCollector" aria-selected="false" tabindex="-1">수집·모니터링</button>
     <button type="button" role="tab" id="tab-remote" aria-controls="tabRemote" aria-selected="false" tabindex="-1"__REMOTE_HIDDEN__>원격 제어</button>
-    <button type="button" role="tab" id="tab-about" aria-controls="tabAbout" aria-selected="false" tabindex="-1">소개</button>
   </div>
   <div id="tabRemote" class="panel" role="tabpanel" aria-labelledby="tab-remote" hidden>
     <iframe id="remoteFrame" title="원격 제어" data-src="__REMOTE_URL__/"></iframe>
-    <div class="muted">공개 주소에서는 보기 전용입니다. 원격 비상·환기 강화 조작은 현장 관리자가 집 안 네트워크에서만 합니다. 화면이 보이지 않으면 <a href="__REMOTE_URL__/" target="_blank" rel="noopener">새 창으로 열기</a></div>
+    <div class="muted">공개 주소에서는 보기 전용입니다. 원격 비상·환기 강화 조작은 현장 관리자가 내부 네트워크에서만 합니다. 화면이 보이지 않으면 <a href="__REMOTE_URL__/" target="_blank" rel="noopener">새 창으로 열기</a></div>
   </div>
-  <div id="tabAbout" class="panel about" role="tabpanel" aria-labelledby="tab-about" hidden>
+  <div id="tabAbout" class="panel about" role="tabpanel" aria-labelledby="tab-about">
     <section class="card">
       <h2>무엇을 만든 것인가</h2>
-      <p>책상 위 실제 PLC(LS XBC-DR32H)로 만든 <b>터널 진입 신호와 환기팬</b>을 RS-485로 1초마다 읽어, 라즈베리파이에서 실시간 대시보드로 공개합니다.</p>
+      <p>실제 PLC(LS XBC-DR32H)로 만든 <b>터널 진입 신호와 환기팬</b>을 RS-485로 1초마다 읽어, 라즈베리파이에서 실시간 대시보드로 공개합니다.</p>
       <p>PLC는 진입 신호(빨간 = 진입 금지, 파란 = 진입 가능)를 켜고, 인버터(LS iG5A)로 3상 모터를 환기팬처럼 저속·중속·고속으로 돌립니다.</p>
-      <p class="muted">이 대시보드는 <b>읽기 전용</b>입니다. 원격 제어 탭(별도 서비스 plc-remote)은 공개 주소에서 늘 보기 전용이고, 원격 비상·원격 환기 강화는 현장 관리자가 집 안 네트워크에서 PIN으로 로그인했을 때만 됩니다. 복구와 정지는 현장에서만 합니다.</p>
+      <p class="muted">이 대시보드는 <b>읽기 전용</b>입니다. 원격 제어 탭(별도 서비스 plc-remote)은 공개 주소에서 늘 보기 전용이고, 원격 비상·원격 환기 강화는 현장 관리자가 내부 네트워크에서 PIN으로 로그인했을 때만 됩니다. 복구와 정지는 현장에서만 합니다.</p>
+      <h3>영상 1: 현장 동작</h3>
       <iframe id="demoVideo" class="video" title="데모 영상: 비상, 복구, 평상, 환기 강화, 정지" data-src="https://www.youtube-nocookie.com/embed/EJ5rLOVUr4I" loading="lazy" allow="encrypted-media; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin"></iframe>
       <p><a href="https://youtu.be/EJ5rLOVUr4I" target="_blank" rel="noopener noreferrer">데모 영상 보기 (YouTube, 약 2분)</a>: 비상 → 복구 → 평상 → 환기 강화 → 정지를 실제 장비와 이 대시보드로 함께 보여 줍니다.</p>
+      <h3>영상 2: 원격 제어</h3>
+      <iframe class="video demo2" title="데모 영상 2: 원격 환기 강화, 원격 비상, 현장 복구, 공개 보기 전용" data-src="https://www.youtube-nocookie.com/embed/mq9Il4rZTZk" loading="lazy" allow="encrypted-media; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin"></iframe>
       <p><a href="https://youtu.be/mq9Il4rZTZk" target="_blank" rel="noopener noreferrer">데모 영상 2 보기 (YouTube, 약 3분, 원격 제어)</a>: 전환 스위치가 원격일 때만 되는 원격 환기 강화·원격 비상, 현장 복구, 공개 주소의 보기 전용 화면을 보여 줍니다.</p>
     </section>
     <section class="card">
@@ -180,7 +185,7 @@ th{color:var(--ink2);font-weight:400;font-size:14px}th:last-child,td:last-child{
     <section class="card">
       <h2>구성도</h2>
       <div class="scroll">
-      <svg class="arch" viewBox="0 0 900 335" role="img" aria-label="구성도: PLC에서 RS-485(CH340 변환기)로 라즈베리파이 4의 plc-collector가 1초마다 읽고, 인터넷(HTTPS)으로 브라우저에 보여 줌. 원격 화면은 같은 파이의 별도 서비스 plc-remote가 맡고, 공개 주소에서는 보기 전용, 집 안 네트워크에서 PIN 로그인 뒤 원격 비상·환기 강화를 보냄. PLC는 릴레이 3개로 인버터 LS iG5A와 3상 모터를 움직임. 파이가 인버터를 Modbus RTU(CH343G 변환기)로 감시함. 상태는 MQTT로도 내보냄(집 안 네트워크에서 읽기 전용)">
+      <svg class="arch" viewBox="0 0 900 335" role="img" aria-label="구성도: PLC에서 RS-485(CH340 변환기)로 라즈베리파이 4의 plc-collector가 1초마다 읽고, 인터넷(HTTPS)으로 브라우저에 보여 줌. 원격 화면은 같은 파이의 별도 서비스 plc-remote가 맡고, 공개 주소에서는 보기 전용, 내부 네트워크에서 PIN 로그인 뒤 원격 비상·환기 강화를 보냄. PLC는 릴레이 3개로 인버터 LS iG5A와 3상 모터를 움직임. 파이가 인버터를 Modbus RTU(CH343G 변환기)로 감시함. 상태는 MQTT와 OPC UA로도 내보냄(내부 네트워크에서 읽기 전용)">
         <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z"/></marker></defs>
         <rect x="10" y="62" width="130" height="96" rx="8"/>
         <text class="t" x="75" y="92">PLC</text><text x="75" y="114">LS XBC-DR32H</text><text class="s" x="75" y="134">터널 환기 래더 v7</text><text class="s" x="75" y="150">입력 8 · 출력 5</text>
@@ -189,9 +194,9 @@ th{color:var(--ink2);font-weight:400;font-size:14px}th:last-child,td:last-child{
         <rect class="pi" x="240" y="10" width="400" height="212" rx="10"/>
         <text class="t" x="440" y="32">Raspberry Pi 4 (Ubuntu, systemd)</text>
         <rect class="me" x="258" y="44" width="364" height="80" rx="8"/>
-        <text class="t" x="440" y="68">plc-collector (이 화면)</text><text x="440" y="90">1초 수집 → 일별 CSV → 실시간 대시보드</text><text class="s" x="440" y="110">읽기 전용 · 알림 메일 · 이중 백업 · MQTT 발행</text>
+        <text class="t" x="440" y="68">plc-collector (이 화면)</text><text x="440" y="90">1초 수집 → 일별 CSV → 실시간 대시보드</text><text class="s" x="440" y="110">읽기 전용 · 알림 메일 · 이중 백업 · MQTT · OPC UA</text>
         <rect x="258" y="138" width="364" height="70" rx="8"/>
-        <text class="t" x="440" y="164">plc-remote (별도 서비스)</text><text class="s" x="440" y="186">원격 화면 · 공개는 보기 전용 · 집 안+PIN에서 원격 비상·강화</text>
+        <text class="t" x="440" y="164">plc-remote (별도 서비스)</text><text class="s" x="440" y="186">원격 화면 · 공개는 보기 전용 · 내부+PIN에서 원격 비상·강화</text>
         <path class="ln" d="M622 84 L748 112" marker-end="url(#ar)"/><path class="ln" d="M622 173 L748 128" marker-end="url(#ar)"/>
         <text class="s" x="696" y="82">HTTPS</text>
         <rect x="10" y="250" width="190" height="72" rx="8"/>
@@ -304,7 +309,8 @@ th{color:var(--ink2);font-weight:400;font-size:14px}th:last-child,td:last-child{
         <li>실시간 대시보드: 진입 신호와 상태, 남은 시간, 팬 속도 지령과 인버터 단자 대조, 날짜별 기록, 통신 품질, 원본 레지스터 값</li>
         <li>문제 알림 메일(수집 멈춤, PLC 무응답·에러, 백업, 온도), USB 메모리와 클라우드 이중 백업</li>
         <li>HTTPS 공개와 보안 헤더(CSP 등)</li>
-        <li>MQTT 출력: PLC·인버터 상태를 1초마다 발행(mosquitto). 집 안 네트워크에서 읽기 전용으로 구독</li>
+        <li>MQTT 출력: PLC·인버터 상태를 1초마다 발행(mosquitto). 내부 네트워크에서 읽기 전용으로 구독</li>
+        <li>OPC UA 출력: 같은 상태를 산업 표준 OPC UA 서버(asyncua)로도 내보냅니다. 노드 이름은 MQTT와 같고, PLC가 끊기면 값을 비우고 "통신 없음" 상태로 알립니다. 내부 네트워크에서 익명 읽기 전용이며, 쓰기·메서드 호출·노드 추가는 서버가 거절합니다. 내부 시연용이라 보안 정책 None(암호화 없음)이고, 운영이라면 인증서로 암호화합니다.</li>
       </ul>
     </section>
     <section class="card">
@@ -318,11 +324,11 @@ th{color:var(--ink2);font-weight:400;font-size:14px}th:last-child,td:last-child{
     </section>
     <section class="card">
       <h2>기술</h2>
-      <p>Python(표준 라이브러리 위주, pyserial), HTML·CSS·JavaScript(라이브러리 없음), Ubuntu와 systemd, MQTT(mosquitto, paho-mqtt), LS XG5000</p>
+      <p>Python(표준 라이브러리 위주, pyserial), HTML·CSS·JavaScript(라이브러리 없음), Ubuntu와 systemd, MQTT(mosquitto, paho-mqtt), OPC UA(asyncua), LS XG5000</p>
     </section>
   </div>
-  <div id="tabCollector" class="panel" role="tabpanel" aria-labelledby="tab-collector">
-  <div id="intro" class="muted" hidden>책상 위 실제 PLC로 만든 터널 진입 신호와 환기팬을 1초마다 읽어 보여 주는 화면입니다. 자세한 설명은 <b>소개</b> 탭에 있습니다.</div>
+  <div id="tabCollector" class="panel" role="tabpanel" aria-labelledby="tab-collector" hidden>
+  <div id="intro" class="muted" hidden>실제 PLC로 만든 터널 진입 신호와 환기팬을 1초마다 읽어 보여 주는 화면입니다. 자세한 설명은 <b>소개</b> 탭에 있습니다.</div>
   <div id="alert" role="alert" hidden><strong></strong><span></span><code hidden></code><small hidden></small></div>
   <div id="status" class="status" aria-label="장치 상태"></div>
   <section id="lastRun" class="card" hidden>
@@ -482,7 +488,7 @@ const CONN_LABEL = {ok: "정상 수신", plc_fail: "PLC 무응답", stopped: "�
 function offNotice(s) {                    // 방문자에게 보이는 장비 꺼짐 안내(회색)
   const when = lastGood(s);
   const title = s.conn === "server" ? "잠시 연결이 끊겼습니다. 자동으로 다시 연결합니다." : "지금은 실제 장비가 꺼져 있거나 점검 중입니다.";
-  const text = "이 화면은 책상 위 실제 PLC로 만든 터널 진입 신호와 환기팬에 연결돼 있어, 사용하지 않을 때는 전원을 끕니다." +
+  const text = "이 화면은 실제 PLC로 만든 터널 진입 신호와 환기팬에 연결돼 있어, 사용하지 않을 때는 전원을 끕니다." +
     (when ? ` 마지막 정상 동작: ${when}.` : "") + " 아래 날짜별 기록에서 지난 운영 결과를, 소개 탭에서 동작 원리를 볼 수 있습니다.";
   alertBox(title, text, null, "info", "상태: " + CONN_LABEL[s.conn]);
 }
@@ -778,9 +784,10 @@ setInterval(tick, 100);
 poll();
 pollDays();
 
-// 탭: 기본은 수집·모니터링. 원격 제어는 처음 열 때 불러온다(기본 화면 방문자는 plc-remote에 요청하지 않음)
+// 탭: 처음 온 사람이 무엇인지부터 보도록 소개가 맨 앞이고 기본이다(사용자 지시 12/25).
+// 원격 제어는 처음 열 때 불러온다(기본 화면 방문자는 plc-remote에 요청하지 않음)
 // 원격 제어 주소가 없으면 서버가 그 탭 단추를 숨긴다. 숨긴 탭은 화살표 키와 #remote에서도 건너뛴다
-const TABS = [["tab-collector", "tabCollector"], ["tab-remote", "tabRemote"], ["tab-about", "tabAbout"]]
+const TABS = [["tab-about", "tabAbout"], ["tab-collector", "tabCollector"], ["tab-remote", "tabRemote"]]
   .filter(([tab]) => !$(tab).hidden);
 function showTab(id, focus) {
   for (const [tab, panel] of TABS) {
@@ -791,8 +798,11 @@ function showTab(id, focus) {
   }
   const remote = id === "tab-remote", frame = $("remoteFrame");
   if (remote && !frame.src) frame.src = frame.dataset.src;
-  const video = $("demoVideo");                     // 데모 영상도 소개 탭을 처음 열 때만 불러온다(자동 재생 없음)
-  if (id === "tab-about" && !video.src) video.src = video.dataset.src;
+  if (id === "tab-about") {                         // 데모 영상은 소개 탭을 열 때 불러온다(자동 재생 없음)
+    for (const video of document.querySelectorAll("#tabAbout iframe.video[data-src]")) {
+      if (!video.src) video.src = video.dataset.src;
+    }
+  }
   $("conn").hidden = id !== "tab-collector";        // 연결 표시는 수집·모니터링 기준이라 다른 탭에서는 숨김
   if (focus) $(id).focus();
 }
@@ -804,8 +814,9 @@ document.querySelector(".tabs").addEventListener("keydown", e => {
   e.preventDefault();
   showTab(TABS[(i + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length][0], true);
 });
-if (location.hash === "#remote" && !$("tab-remote").hidden) showTab("tab-remote");
-else if (location.hash === "#about") showTab("tab-about");
+const HASH_TABS = {"#about": "tab-about", "#collector": "tab-collector", "#remote": "tab-remote"};
+const linkedTab = HASH_TABS[location.hash];
+showTab(linkedTab && !$(linkedTab).hidden ? linkedTab : "tab-about");
 </script>
 </body>
 </html>

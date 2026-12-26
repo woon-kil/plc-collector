@@ -970,7 +970,7 @@ class Dashboard:
         self.days = DayHistory(data_dir, logs_dir / "day_stats.json")
 
     def state(self, viewer: str = "operator") -> dict:
-        """viewer: public(공개 주소 방문자) 또는 operator(집 안·이 PC). 복구 명령은 운영자에게만 보낸다."""
+        """viewer: public(공개 주소 방문자) 또는 operator(내부·이 PC). 복구 명령은 운영자에게만 보낸다."""
         with self.lock:
             now = datetime.now()
             self.feed.refresh(now)
@@ -1091,7 +1091,7 @@ def make_server(port: int, data_dir: Path, access: PhoneAccess | None = None, ho
             return host in [f"{n}:{port}" for n in names] or ((access is not None or public) and is_public_host(host))
 
         def _viewer(self) -> str:
-            """공개 주소이거나 Cloudflare를 거친 요청이면 방문자. 집 안 사용자가 헤더를 넣어도 자기 화면만 낮아진다."""
+            """공개 주소이거나 Cloudflare를 거친 요청이면 방문자. 내부 사용자가 헤더를 넣어도 자기 화면만 낮아진다."""
             if self.headers.get("Host") == PUBLIC_HOST or any(self.headers.get(h) is not None for h in CF_HEADERS):
                 return "public"
             return "operator"
@@ -1150,7 +1150,7 @@ def make_server(port: int, data_dir: Path, access: PhoneAccess | None = None, ho
             form = parse_qs(body.decode("ascii", "replace"))
             result = access.check_pin(form.get("pin", [""])[0], self._client())
             if result == "ok":
-                secure = "; Secure" if self._tunnel() else ""     # 집 안 http 접속에 붙이면 쿠키가 저장되지 않음
+                secure = "; Secure" if self._tunnel() else ""     # 내부 http 접속에 붙이면 쿠키가 저장되지 않음
                 return self._send(303, "text/plain; charset=utf-8", b"", {
                     "Location": "/",
                     "Set-Cookie": f"{access.COOKIE}={access.token}; Max-Age={access.COOKIE_SEC}; "

@@ -1,8 +1,8 @@
 # plc-collector
 
-책상 위 실제 PLC(LS XBC-DR32H)로 만든 **터널 진입 신호와 환기팬(3상 모터)**을 RS-485로 1초마다 읽어, 라즈베리파이에서 실시간 대시보드로 보여 주는 프로젝트입니다.
+실제 PLC(LS XBC-DR32H)로 만든 **터널 진입 신호와 환기팬(3상 모터)**을 RS-485로 1초마다 읽어, 라즈베리파이에서 실시간 대시보드로 보여 주는 프로젝트입니다.
 
-- 대시보드는 **읽기 전용**입니다. 원격 화면(별도 서비스 plc-remote)은 공개 주소에서 늘 보기 전용이고, 원격 비상·원격 환기 강화는 현장 관리자가 집 안 네트워크에서 PIN으로 로그인했을 때만 됩니다. 복구와 정지, 그 밖의 운전 조작은 현장에서만 합니다.
+- 대시보드는 **읽기 전용**입니다. 원격 화면(별도 서비스 plc-remote)은 공개 주소에서 늘 보기 전용이고, 원격 비상·원격 환기 강화는 현장 관리자가 내부 네트워크에서 PIN으로 로그인했을 때만 됩니다. 복구와 정지, 그 밖의 운전 조작은 현장에서만 합니다.
 - 공개 주소: (공개 여부를 정한 뒤 적습니다)
 - 데모 영상(약 2분): [YouTube](https://youtu.be/EJ5rLOVUr4I) — 비상 → 복구 → 평상 → 환기 강화 → 정지를 실제 장비(웹캠)와 대시보드로 함께 보여 줍니다.
 - 데모 영상 2(원격 제어, 약 3분): [YouTube](https://youtu.be/mq9Il4rZTZk) — 전환 스위치가 원격일 때만 되는 원격 환기 강화·원격 비상, 현장 복구, 공개 주소의 보기 전용 화면을 보여 줍니다.
@@ -15,8 +15,9 @@
   ▼
  라즈베리파이 4 (Ubuntu, systemd)
   ├─ plc-collector  ← 이 저장소: 1초 수집 → 날짜별 CSV → 실시간 대시보드 ──HTTPS──▶ 브라우저(PC·휴대폰)
-  │                    └─ bridge.py ─MQTT─▶ mosquitto ─1884(집 안, 읽기 전용)─▶ 구독자
-  └─ plc-remote     ← 별도 저장소: 원격 화면(공개는 보기 전용, 집 안+PIN에서 원격 비상·강화) ┘
+  │                    ├─ bridge.py ─MQTT─▶ mosquitto ─1884(내부, 읽기 전용)─▶ 구독자
+  │                    └─ opcua_server.py ─OPC UA─4840(내부, 익명 읽기 전용)─▶ 클라이언트
+  └─ plc-remote     ← 별도 저장소: 원격 화면(공개는 보기 전용, 내부+PIN에서 원격 비상·강화) ┘
   ▲
   │  RS-485 · Modbus RTU(읽기 전용) · USB 변환기
  인버터 (LS iG5A) + 3상 모터(환기팬)  ◀── PLC가 릴레이 3개(운전, 저속, 중속)로 움직임
@@ -53,6 +54,7 @@ I/O 맵과 래더(v7, 37렁) 설명은 대시보드의 **소개** 탭(`dashboard
 | 문제 알림 메일: 수집 멈춤, PLC 무응답·에러, 백업, 온도 등. 파이에서 5분마다 확인 | `alert.py` |
 | 이중 백업: 파이는 매시간 USB 메모리로, 노트북은 6시간마다 OneDrive로 | `backup.py`, `backup.ps1` |
 | MQTT 발행: PLC·인버터 상태를 1초마다. 구독하지 않고 PLC에 쓰지 않음 | `bridge.py`, `deploy/` |
+| OPC UA 서버: 같은 상태를 노드로. 익명 읽기 전용이고 쓰기·메서드·노드 추가를 거절함 | `opcua_server.py`, `requirements-opcua.txt` |
 | 파이 서비스 등록·관리 | `pi_service.sh` |
 
 대시보드가 보여 주는 것:
@@ -79,9 +81,10 @@ sudo ./pi_service.sh install-inverter   # 인버터 수집기 등록·시작
 ./pi_service.sh status                  # 상태 확인
 ./pi_service.sh restart dashboard       # 대시보드만 다시 시작 (수집 공백 없음)
 ./pi_service.sh restart bridge          # MQTT 발행 다시 시작 (수집 공백 없음)
+./pi_service.sh restart opcua           # OPC UA 서버 다시 시작 (수집 공백 없음)
 ```
 
-`dashboard.py`를 바꾸면 대시보드와 MQTT 발행을 **둘 다** 다시 시작합니다. 발행(`bridge.py`)이 같은 코드로 상태를 계산하기 때문입니다.
+`dashboard.py`나 `bridge.py`를 바꾸면 대시보드, MQTT 발행, OPC UA 서버를 **모두** 다시 시작합니다. 셋이 같은 코드로 상태를 계산하기 때문입니다.
 
 MQTT 브로커와 발행 서비스 (라즈베리파이, 저장소 폴더에서):
 ```
@@ -93,6 +96,15 @@ sudo ufw allow from <LAN 대역> to any port 1884 proto tcp
 sudo ./pi_service.sh install-bridge     # 다시 시작은 ./pi_service.sh restart bridge
 ```
 
+OPC UA 서버 설치 (라즈베리파이, 저장소 폴더에서). asyncua는 apt에 없어 저장소 밖 가상환경에 설치하고, 패키지는 해시로 고정합니다:
+```
+sudo apt install python3-venv
+python3 -m venv ~/venvs/plc-opcua
+~/venvs/plc-opcua/bin/pip install --require-hashes --only-binary :all: -r requirements-opcua.txt
+sudo ./pi_service.sh install-opcua      # 등록·시작, 4840을 내부 대역에만 엶. 다시 시작은 ./pi_service.sh restart opcua
+```
+되돌리기는 `sudo ./pi_service.sh uninstall-opcua`입니다(서비스와 방화벽 규칙 삭제, 가상환경과 로그는 남김).
+
 - 알림 메일 계정은 저장소 밖의 사용자 설정 파일에 둡니다. 자세한 내용은 `alert.py` 머리말에 있습니다.
 - 명령의 전체 목록은 `pi_service.sh` 머리말에 있습니다.
 
@@ -101,11 +113,11 @@ sudo ./pi_service.sh install-bridge     # 다시 시작은 ./pi_service.sh resta
 ```
 python -m unittest
 ```
-PLC와 COM 포트 없이 돌아갑니다. 2026-12-25 기준 254개가 통과하고, 약 100초 걸립니다.
+PLC와 COM 포트 없이 돌아갑니다. 2026-12-26 기준 282개이고 약 110초 걸립니다. 선택 패키지가 없으면 그 시험(OPC UA 서버 7개 등 10개)은 건너뜁니다. OPC UA 서버 시험은 파이에서 `~/venvs/plc-opcua/bin/python -m unittest test_opcua_server`로 돌립니다.
 
 ## MQTT로 받기
 
-집 안 네트워크에서 구독합니다. 1884는 읽기만 되고, 1883은 파이 안 전용입니다.
+내부 네트워크에서 구독합니다. 1884는 읽기만 되고, 1883은 파이 안 전용입니다.
 ```
 mosquitto_sub -h <파이 주소> -p 1884 -t 'plc-demo/#' -v
 ```
@@ -137,20 +149,44 @@ mosquitto_sub -h <파이 주소> -p 1884 -t 'plc-demo/#' -v
 - `status`의 `bridge`가 "down"이면 발행이 멈춘 것입니다. 발행 서비스가 다시 켜질 때는 첫 계산(몇 초)이 끝난 뒤 up을 보냅니다.
 - `event`의 `from`이 `null`이면 그 전 상태를 모르는 것입니다. PLC 전원을 켜면 `from: null, to: "emergency"`가 나갑니다.
 
+## OPC UA로 받기
+
+내부 네트워크에서 OPC UA 클라이언트(UaExpert, asyncua 등)로 접속합니다. 익명으로 읽기만 됩니다.
+```
+opc.tcp://<파이 주소>:4840/plc-demo/          네임스페이스 urn:plc-demo:plc1
+```
+
+```
+Objects
+└─ plc1
+   ├─ state      scenario, now, conn, plc, phase, mode, fan, switch, remoteEmergency, remaining, valueAt, fault
+   │  ├─ settings   normal, boost, recovery
+   │  ├─ alarms     errors, errorBits, warnings, warningBits
+   │  └─ fanCheck   ok, same, plc, inv, since
+   └─ inverter   conn, freq_hz, current_a, state, trip
+```
+
+- 이름과 뜻은 위 MQTT `state`·`inverter`와 같습니다. NodeId는 경로 그대로입니다(예: `ns=<번호>;s=plc1.state.phase`).
+- 시각(`now`, `valueAt`, `since`)은 DateTime입니다. 각 값의 SourceTimestamp는 PLC 값이면 `valueAt`(마지막 정상 값의 시각)입니다.
+- PLC를 못 받으면(`conn`이 "ok"가 아님) PLC 값은 비우고 상태를 `BadNoCommunication`으로 둡니다. 꺼진 장비의 옛 값을 정상으로 오해하지 않게 하려는 것입니다. `scenario`, `now`, `conn`, `valueAt`은 끊겨도 Good입니다. 인버터 값도 인버터 `conn` 기준으로 같습니다.
+- 강화가 아닐 때 `mode`처럼 "없음"이 정상인 값은 Good + 빈 값입니다.
+
 ## 보안 설계
 
 - 대시보드는 CSV를 읽기만 합니다. PLC와 COM 포트에는 접근하지 않습니다.
 - 보안 헤더(CSP 등)를 보내고, Host 헤더를 검사합니다.
 - 공개 주소 방문자와 운영자의 화면이 다릅니다. 복구 명령 같은 운영 정보는 운영자에게만 보입니다.
 - 제어는 별도 서비스(plc-remote)로 나누었습니다.
-- MQTT 발행은 1883(파이 안 전용)으로만 하고, 집 안 구독용 1884는 읽기 전용 권한 파일(ACL)로 발행을 막습니다. 방화벽은 집 안 대역만 허용하고, 공유기 포트포워딩은 하지 않습니다.
+- MQTT 발행은 1883(파이 안 전용)으로만 하고, 내부 구독용 1884는 읽기 전용 권한 파일(ACL)로 발행을 막습니다. 방화벽은 내부 대역만 허용하고, 공유기 포트포워딩은 하지 않습니다.
+- OPC UA 서버(asyncua 2.2.0)는 기본값이 읽기 전용이 아니어서(익명도 쓰기·메서드 호출이 되고, 사용자 이름 admin이면 비밀번호 없이 관리자) 다섯 가지를 잠갔습니다: 원격 관리자 끔, 익명만 받는 사용자 관리, 읽기·찾아보기·구독만 허용하는 권한 규칙, 익명 신원만, 쓰기 가능한 노드 없음. 쓰기·메서드 호출·노드 추가·admin 접속이 거절되는지 시험으로 확인합니다. 방화벽과 서비스 설정(IPAddressAllow) 둘 다 내부 대역만 받습니다.
 
-## 지금 한계 (2026-12-25 기준)
+## 지금 한계 (2026-12-26 기준)
 
-- 원격 쓰기는 원격 비상과 원격 환기 강화 두 가지뿐이고, 집 안 네트워크 + PIN 로그인 + 전환 스위치 원격(REMOTE)일 때만 됩니다. 복구와 정지는 원격으로 하지 않습니다(안전 쪽).
+- 원격 쓰기는 원격 비상과 원격 환기 강화 두 가지뿐이고, 내부 네트워크 + PIN 로그인 + 전환 스위치 원격(REMOTE)일 때만 됩니다. 복구와 정지는 원격으로 하지 않습니다(안전 쪽).
 - USB 수신 오류는 좋아졌지만 아직 관찰 중입니다. 신호등 시기에는 약 400바퀴(약 4시간 40분)에 1번 났습니다. 12/24 원격 제어 쪽 USB 연장선을 바꾸고 램프 릴레이를 뺀 뒤로는, 12/25 12:20까지 PLC가 답한 약 23시간 동안 수신 멈춤과 커널 USB 오류가 0번입니다(그 사이 무응답 3번은 배선 작업으로 PLC 전원을 끈 때). 다시 나도 30초 뒤 포트를 다시 열어 스스로 복구합니다.
-- MQTT는 집 안 네트워크에서만, 계정 없이 읽기 전용으로 열려 있습니다. 밖으로 공개하려면 계정과 TLS가 먼저 필요합니다 (예정).
-- OPC UA 출력과 화면에서 속도를 바꾸는 기능은 **아직 없습니다** (예정).
+- MQTT는 내부 네트워크에서만, 계정 없이 읽기 전용으로 열려 있습니다. 밖으로 공개하려면 계정과 TLS가 먼저 필요합니다 (예정).
+- OPC UA는 내부 시연용이라 보안 정책 None(암호화 없음)과 익명 접속입니다. 내부 네트워크 안에서는 엿보거나 값을 속일 수 있습니다(쓰기는 막혀 있음). 운영이라면 인증서로 서명·암호화(Basic256Sha256)해야 합니다 (선택 과제).
+- 화면에서 속도를 바꾸는 기능은 **아직 없습니다** (예정).
 
 ## 문제 해결 기록
 
@@ -173,6 +209,7 @@ collector.py  xgt_client.py  config.json     PLC 수집
 inverter.py   inverter.json                  인버터 수집
 dashboard.py  dashboard.html                 대시보드
 bridge.py     deploy/                        MQTT 발행, 브로커 설정
+opcua_server.py  requirements-opcua.txt      OPC UA 서버, 가상환경 패키지(해시 고정)
 alert.py  backup.py  backup.ps1  auto_start.ps1  pi_service.sh   운영
 test_*.py                                    시험
 docs/                                        플랜·보고서·배선 그림
