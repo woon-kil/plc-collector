@@ -1431,9 +1431,11 @@ class PhoneTest(unittest.TestCase):
         # 데모 영상: 자동 재생 없이 끼워 넣고, 소개 탭을 처음 열 때만 불러온다. 막힌 곳을 위해 새 탭 링크도 둔다
         self.assertIn('<a href="https://youtu.be/EJ5rLOVUr4I" target="_blank" rel="noopener noreferrer">', about)
         self.assertIn('<a href="https://youtu.be/mq9Il4rZTZk" target="_blank" rel="noopener noreferrer">', about)   # 데모 영상 2(원격 제어)
-        self.assertEqual(about.count("<iframe"), 2)
+        self.assertIn('<a href="https://youtu.be/WHED0ZipzGc" target="_blank" rel="noopener noreferrer">', about)   # 데모 영상 3(평상 단계)
+        self.assertEqual(about.count("<iframe"), 3)
         self.assertLess(about.index("<h3>영상 1: 현장 동작</h3>"), about.index("<h3>영상 2: 원격 제어</h3>"))
-        for video_id in ("EJ5rLOVUr4I", "mq9Il4rZTZk"):
+        self.assertLess(about.index("<h3>영상 2: 원격 제어</h3>"), about.index("<h3>영상 3: 평상 1단·2단</h3>"))
+        for video_id in ("EJ5rLOVUr4I", "mq9Il4rZTZk", "WHED0ZipzGc"):
             embed = f'data-src="https://www.youtube-nocookie.com/embed/{video_id}"'
             start = about.rindex("<iframe", 0, about.index(embed))
             video = about[start:about.index(">", start)]
